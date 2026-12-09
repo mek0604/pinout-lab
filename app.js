@@ -1994,6 +1994,7 @@
     activeSocket: "all",
     modelFilter: "",
     side: "top", // "top" | "bottom"
+    rotation: 0, // 0 | 90 | 180 | 270
     scale: 1,
     offsetX: 0,
     offsetY: 0,
@@ -2130,6 +2131,18 @@
       $("bvFlipSide").classList.toggle("active", bvState.side === "bottom");
       drawBvCanvas();
     });
+
+    const rotBtn = $("bvRotate");
+    if (rotBtn) {
+      rotBtn.addEventListener("click", () => {
+        if (!bvState.board) return;
+        bvState.rotation = (bvState.rotation + 90) % 360;
+        rotBtn.textContent = bvState.rotation === 0 ? "↻ 90°" : `↻ ${bvState.rotation}°`;
+        rotBtn.classList.toggle("active", bvState.rotation !== 0);
+        fitBvToScreen();
+        drawBvCanvas();
+      });
+    }
 
     $("bvClearNet").addEventListener("click", () => {
       bvState.activeNet = null;
@@ -2333,7 +2346,7 @@
     try {
       if (!window.PINOUT_REAL_BOARDS || !window.PINOUT_REAL_BOARDS[id]) {
         if (!bvState.loadingPromises[id]) {
-          bvState.loadingPromises[id] = loadScriptOnce(`./${meta.file}?v=6`);
+          bvState.loadingPromises[id] = loadScriptOnce(`./${meta.file}?v=7`);
         }
         await bvState.loadingPromises[id];
       }
@@ -2437,12 +2450,17 @@
     bvState.searchQuery = "";
     bvState.searchHits.clear();
     bvState.side = "top";
+    bvState.rotation = 0;
 
     $("bvSearchInput").value = "";
     $("bvSearchCount").textContent = "";
     $("bvClearNet").hidden = true;
     $("bvFlipSide").textContent = "⇄ Lado: Frente";
     $("bvFlipSide").classList.remove("active");
+    if ($("bvRotate")) {
+      $("bvRotate").textContent = "↻ 90°";
+      $("bvRotate").classList.remove("active");
+    }
     $("bvTitle").textContent = board.name;
     $("bvSubtitle").textContent = `${board.subtitle} • ${board.source}`;
     $("bvStatsBadge").textContent = `${board.parts.length.toLocaleString("pt-BR")} peças reais`;
@@ -2496,10 +2514,37 @@
     bvCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  function bvTransformPt(x, y) {
+    const b = bvState.board.bounds;
+    const cx = (b.minX + b.maxX) / 2;
+    const cy = (b.minY + b.maxY) / 2;
+    let dx = (bvState.side === "bottom" ? (b.minX + b.maxX - x) : x) - cx;
+    let dy = y - cy;
+    let rx = dx, ry = dy;
+    if (bvState.rotation === 90) { rx = -dy; ry = dx; }
+    else if (bvState.rotation === 180) { rx = -dx; ry = -dy; }
+    else if (bvState.rotation === 270) { rx = dy; ry = -dx; }
+    return { x: rx + cx, y: ry + cy };
+  }
+
+  function bvTransformedBounds() {
+    const b = bvState.board.bounds;
+    const c1 = bvTransformPt(b.minX, b.minY);
+    const c2 = bvTransformPt(b.maxX, b.minY);
+    const c3 = bvTransformPt(b.maxX, b.maxY);
+    const c4 = bvTransformPt(b.minX, b.maxY);
+    return {
+      minX: Math.min(c1.x, c2.x, c3.x, c4.x),
+      maxX: Math.max(c1.x, c2.x, c3.x, c4.x),
+      minY: Math.min(c1.y, c2.y, c3.y, c4.y),
+      maxY: Math.max(c1.y, c2.y, c3.y, c4.y)
+    };
+  }
+
   function fitBvToScreen() {
     if (!bvState.board) return;
     const rect = $("bvCanvasStage").getBoundingClientRect();
-    const b = bvState.board.bounds;
+    const b = bvTransformedBounds();
     const w = Math.max(b.maxX - b.minX, 1);
     const h = Math.max(b.maxY - b.minY, 1);
     const pad = 26;
@@ -2527,21 +2572,14 @@
 
   function centerOnBvPart(part) {
     const rect = $("bvCanvasStage").getBoundingClientRect();
-    const b = bvState.board.bounds;
     const targetScale = bvState.board.isRealBoardView
       ? Math.max(bvState.scale, Math.min(rect.width / Math.max(part.w * 8, 220), 2.8))
       : Math.max(bvState.scale, 1.0);
     bvState.scale = targetScale;
-    const cx = bvState.side === "bottom" ? (b.minX + b.maxX - (part.x + part.w / 2)) : (part.x + part.w / 2);
-    const cy = part.y + part.h / 2;
-    bvState.offsetX = rect.width / 2 - cx * bvState.scale;
-    bvState.offsetY = rect.height / 2 - cy * bvState.scale;
+    const tp = bvTransformPt(part.x + part.w / 2, part.y + part.h / 2);
+    bvState.offsetX = rect.width / 2 - tp.x * bvState.scale;
+    bvState.offsetY = rect.height / 2 - tp.y * bvState.scale;
     $("bvZoomReset").textContent = `${Math.round(bvState.scale * 100)}%`;
-  }
-
-  function bvMapX(x) {
-    const b = bvState.board.bounds;
-    return bvState.side === "bottom" ? (b.minX + b.maxX - x) : x;
   }
 
   function hitTestBv(sx, sy) {
@@ -2560,8 +2598,8 @@
     for (let i = 0; i < board.pins.length; i++) {
       const p = board.pins[i];
       if (board.isRealBoardView && p.side !== "both" && p.side !== bvState.side) continue;
-      const px = bvMapX(p.x);
-      const dx = wx - px, dy = wy - p.y;
+      const tp = bvTransformPt(p.x, p.y);
+      const dx = wx - tp.x, dy = wy - tp.y;
       const d2 = dx * dx + dy * dy;
       if (d2 <= bestPinD2) {
         bestPinD2 = d2;
@@ -2580,10 +2618,11 @@
       const pt = board.parts[i];
       if (board.isRealBoardView && pt.side !== "both" && pt.side !== bvState.side) continue;
       if (typeFilter && pt.type !== typeFilter) continue;
-      const x1 = bvMapX(pt.x);
-      const x2 = bvMapX(pt.x + pt.w);
-      const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
-      if (wx >= minX && wx <= maxX && wy >= pt.y && wy <= pt.y + pt.h) {
+      const p1 = bvTransformPt(pt.x, pt.y);
+      const p2 = bvTransformPt(pt.x + pt.w, pt.y + pt.h);
+      const minX = Math.min(p1.x, p2.x), maxX = Math.max(p1.x, p2.x);
+      const minY = Math.min(p1.y, p2.y), maxY = Math.max(p1.y, p2.y);
+      if (wx >= minX && wx <= maxX && wy >= minY && wy <= maxY) {
         const area = pt.w * pt.h;
         if (area < bestArea) {
           bestArea = area;
@@ -2686,9 +2725,9 @@
     if (board.outline && board.outline.length >= 3) {
       bvCtx.beginPath();
       board.outline.forEach(([ox, oy], idx) => {
-        const mx = bvMapX(ox);
-        if (idx === 0) bvCtx.moveTo(mx, oy);
-        else bvCtx.lineTo(mx, oy);
+        const tp = bvTransformPt(ox, oy);
+        if (idx === 0) bvCtx.moveTo(tp.x, tp.y);
+        else bvCtx.lineTo(tp.x, tp.y);
       });
       bvCtx.closePath();
       bvCtx.fillStyle = isDark ? "#0a1e1c" : "#e2f1ec";
@@ -2708,17 +2747,19 @@
     const viewMinY = -bvState.offsetY / bvState.scale - 200;
     const viewMaxY = (rect.height - bvState.offsetY) / bvState.scale + 200;
 
-    // 2. Componentes (Bobinas, Capacitores, MOSFETs, Chipset, Conectores...)
+    // 2. Componentes (da maior área para a menor; caixas grandes translúcidas para nunca esconder peças pequenas!)
     for (let i = 0; i < board.parts.length; i++) {
       const pt = board.parts[i];
       const wrongSide = board.isRealBoardView && pt.side !== "both" && pt.side !== bvState.side;
       if (wrongSide) continue;
 
-      const x1 = bvMapX(pt.x);
-      const x2 = bvMapX(pt.x + pt.w);
-      const rx = Math.min(x1, x2);
-      const rw = Math.abs(x2 - x1);
-      if (rx + rw < viewMinX || rx > viewMaxX || pt.y + pt.h < viewMinY || pt.y > viewMaxY) continue;
+      const p1 = bvTransformPt(pt.x, pt.y);
+      const p2 = bvTransformPt(pt.x + pt.w, pt.y + pt.h);
+      const rx = Math.min(p1.x, p2.x);
+      const ry = Math.min(p1.y, p2.y);
+      const rw = Math.abs(p2.x - p1.x);
+      const rh = Math.abs(p2.y - p1.y);
+      if (rx + rw < viewMinX || rx > viewMaxX || ry + rh < viewMinY || ry > viewMaxY) continue;
 
       const info = types[pt.type] || types.other;
       const isSelected = bvState.selectedPart === pt;
@@ -2732,33 +2773,34 @@
       if (activeNet && !hasActiveNet) alpha = Math.min(alpha, 0.16);
       if (isSelected || isHovered || hasActiveNet || isSearchHit) alpha = 1;
 
+      const isLarge = rw * rh > 450000;
       bvCtx.globalAlpha = alpha;
-      bvCtx.fillStyle = info.color + "48";
+      bvCtx.fillStyle = info.color + (isLarge ? "1c" : "48");
       bvCtx.strokeStyle = isSelected || isHovered ? "#ffffff" : (hasActiveNet ? "#38bdf8" : info.color);
       bvCtx.lineWidth = (isSelected || hasActiveNet ? 2.6 : 1.1) / bvState.scale;
       if (rw * bvState.scale < 12) {
-        bvCtx.fillRect(rx, pt.y, rw, pt.h);
-        bvCtx.strokeRect(rx, pt.y, rw, pt.h);
+        bvCtx.fillRect(rx, ry, rw, rh);
+        bvCtx.strokeRect(rx, ry, rw, rh);
       } else {
-        roundRect(bvCtx, rx, pt.y, rw, pt.h, Math.min(6 / bvState.scale, rw / 5, pt.h / 5));
+        roundRect(bvCtx, rx, ry, rw, rh, Math.min(6 / bvState.scale, rw / 5, rh / 5));
         bvCtx.fill();
         bvCtx.stroke();
       }
 
       // Nome do componente visível conforme tamanho em pixels na tela
       const scrW = rw * bvState.scale;
-      const scrH = pt.h * bvState.scale;
+      const scrH = rh * bvState.scale;
       if (scrW > 26 && scrH > 13) {
         bvCtx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
-        const fontPx = Math.max(9 / bvState.scale, Math.min(13 / bvState.scale, Math.min(rw * 0.28, pt.h * 0.48)));
+        const fontPx = Math.max(9 / bvState.scale, Math.min(13 / bvState.scale, Math.min(rw * 0.28, rh * 0.48)));
         bvCtx.font = `800 ${fontPx}px ui-monospace, Consolas, monospace`;
         bvCtx.textAlign = "center";
         bvCtx.textBaseline = "middle";
-        bvCtx.fillText(pt.ref, rx + rw / 2, pt.y + pt.h / 2);
+        bvCtx.fillText(pt.ref, rx + rw / 2, ry + rh / 2);
       }
     }
 
-    // 3. Rastreador de Malha Elétrica (Net Tracing: linhas luminosas para malhas <= 80 pontos; pads iluminados para malhas enormes como GND!)
+    // 3. Rastreador de Malha Elétrica (Net Tracing)
     if (activeNet) {
       const netPins = board.pins.filter((p) => p.net === activeNet && (!board.isRealBoardView || p.side === "both" || p.side === bvState.side));
       if (netPins.length > 1 && netPins.length <= 80) {
@@ -2768,9 +2810,9 @@
         bvCtx.setLineDash([7 / bvState.scale, 4 / bvState.scale]);
         bvCtx.beginPath();
         for (let i = 0; i < netPins.length; i++) {
-          const px = bvMapX(netPins[i].x);
-          if (i === 0) bvCtx.moveTo(px, netPins[i].y);
-          else bvCtx.lineTo(px, netPins[i].y);
+          const tp = bvTransformPt(netPins[i].x, netPins[i].y);
+          if (i === 0) bvCtx.moveTo(tp.x, tp.y);
+          else bvCtx.lineTo(tp.x, tp.y);
         }
         bvCtx.stroke();
         bvCtx.setLineDash([]);
@@ -2785,14 +2827,14 @@
       if (board.isRealBoardView && p.side !== "both" && p.side !== bvState.side) continue;
       const isOnNet = activeNet && p.net === activeNet;
       if (!isOnNet && !showRegularPads) continue;
-      const px = bvMapX(p.x);
-      if (px < viewMinX || px > viewMaxX || p.y < viewMinY || p.y > viewMaxY) continue;
+      const tp = bvTransformPt(p.x, p.y);
+      if (tp.x < viewMinX || tp.x > viewMaxX || tp.y < viewMinY || tp.y > viewMaxY) continue;
 
       bvCtx.globalAlpha = activeNet ? (isOnNet ? 1 : 0.16) : 0.88;
       bvCtx.fillStyle = isOnNet ? "#38bdf8" : (p.net === "GND" ? "#64748b" : "#fbbf24");
       const rDraw = isOnNet ? Math.max(4.5 / bvState.scale, padR * 1.45) : padR;
       bvCtx.beginPath();
-      bvCtx.arc(px, p.y, rDraw, 0, Math.PI * 2);
+      bvCtx.arc(tp.x, tp.y, rDraw, 0, Math.PI * 2);
       bvCtx.fill();
       if (isOnNet) {
         bvCtx.strokeStyle = "#ffffff";

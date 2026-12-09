@@ -71,6 +71,9 @@ window.PinoutBoardView = (function () {
       };
     });
 
+    // Ordenar da maior área para a menor para que peças pequenas fiquem sempre visíveis por cima
+    parts.sort((a, b) => (b.w * b.h) - (a.w * a.h));
+
     const outline = (raw.outline && raw.outline.length >= 3)
       ? raw.outline
       : [[0, 0], [raw.w || 10000, 0], [raw.w || 10000, raw.h || 8000], [0, raw.h || 8000], [0, 0]];

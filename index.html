@@ -7,7 +7,7 @@
   <title>PinoutLab — Diagramas de Soquetes &amp; Placas de Vídeo</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=6">
+  <link rel="stylesheet" href="./styles.css?v=7">
 </head>
 <body>
   <!-- TELA DE LOGIN / CADASTRO (Modo Nuvem Supabase — igual ao Controle de Peças) -->
@@ -70,7 +70,7 @@
         <button class="nav-item" data-tab="placas">
           <span class="nav-icon">🧩</span>
           <span>Placas &amp; BoardView</span>
-          <span class="nav-pill nav-pill-teal" id="navBoardsCount">22</span>
+          <span class="nav-pill nav-pill-teal" id="navBoardsCount">21</span>
         </button>
         <button class="nav-item" data-tab="guia">
           <span class="nav-icon">📖</span>
@@ -98,7 +98,7 @@
         <button class="quick-link" data-open-board="real-gb-h61m-ds2"><span>🔷</span> GA-H61M-DS2 <small>1155</small></button>
         <button class="quick-link" data-open-board="asrock-h61m-vg4"><span>🔷</span> H61M-VG4 <small>1155</small></button>
         <button class="quick-link" data-open-board="asrock-a320m-hdv"><span>🔴</span> A320M-HDV <small>AM4</small></button>
-        <button class="quick-link" data-open-board="msi-a320m-7b39"><span>🔴</span> MSI A320M <small>AM4</small></button>
+        <button class="quick-link" data-open-board="asrock-x370-k4"><span>🔴</span> X370 Gaming K4 <small>AM4</small></button>
         <button class="quick-link" data-open-board="asrock-h81m-vg4"><span>🔷</span> H81M-VG4 <small>1150</small></button>
         <button class="quick-link" data-open-board="asrock-h110m-hdv"><span>🔷</span> H110M-HDV <small>1151</small></button>
         <button class="quick-link" data-open-board="real-gb-b365m-ds3h"><span>🔷</span> GA-B365M DS3H <small>1151</small></button>
@@ -290,7 +290,7 @@
               <div>
                 <div class="viewer-heading-row">
                   <h2 id="bvTitle">BoardViews Reais de Placas-Mãe</h2>
-                  <span class="badge badge-teal" id="bvStatsBadge">22 placas reais</span>
+                  <span class="badge badge-teal" id="bvStatsBadge">21 placas reais</span>
                 </div>
                 <p class="viewer-subtitle" id="bvSubtitle">Selecione um modelo real de fábrica abaixo ou abra qualquer arquivo .brd / .bdv / .asc / .bvr / .cad e esquema PDF.</p>
               </div>
@@ -310,7 +310,7 @@
             <div class="bv-picker-top">
               <div class="bv-socket-filters" id="bvSocketFilters"></div>
               <div class="bv-model-filter-wrap">
-                <input type="text" id="bvModelFilterInput" class="input input-sm" placeholder="Filtrar placa (H61, A320, H81, H110, B250, B365, MSI, ASRock)...">
+                <input type="text" id="bvModelFilterInput" class="input input-sm" placeholder="Filtrar placa (H61, A320, H81, H110, B250, B365, ASRock, Gigabyte)...">
               </div>
             </div>
 
@@ -327,6 +327,7 @@
                 <button class="btn btn-outline btn-sm" id="bvZoomIn">+</button>
               </div>
               <button class="btn btn-outline btn-sm" id="bvFlipSide" title="Alternar frente/verso da placa">⇄ Lado: Frente</button>
+              <button class="btn btn-outline btn-sm" id="bvRotate" title="Girar placa em 90 graus">↻ 90°</button>
               <button class="btn btn-outline btn-sm" id="bvClearNet" hidden>✕ Limpar Malha</button>
             </div>
           </div>
@@ -529,11 +530,11 @@
   <div class="toast" id="toast" hidden></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./config.js?v=6"></script>
-  <script src="./sockets-data.js?v=6"></script>
-  <script src="./connectors.js?v=6"></script>
-  <script src="./boards-index.js?v=6"></script>
-  <script src="./boardview.js?v=6"></script>
-  <script src="./app.js?v=6"></script>
+  <script src="./config.js?v=7"></script>
+  <script src="./sockets-data.js?v=7"></script>
+  <script src="./connectors.js?v=7"></script>
+  <script src="./boards-index.js?v=7"></script>
+  <script src="./boardview.js?v=7"></script>
+  <script src="./app.js?v=7"></script>
 </body>
 </html>

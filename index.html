@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0b1120">
+  <title>PinoutLab — Diagramas de Soquetes &amp; Placas de Vídeo</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="stylesheet" href="./styles.css?v=2">
+</head>
+<body>
+  <!-- TELA DE LOGIN / CADASTRO (Modo Nuvem Supabase — igual ao Controle de Peças) -->
+  <div class="auth-screen" id="authScreen" hidden>
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="./icon.svg" alt="PinoutLab" class="brand-logo">
+        <div>
+          <h1>PinoutLab</h1>
+          <p>Sincronize seus pinos marcados e diagramas em qualquer PC ou celular</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" data-auth-mode="login">Entrar</button>
+        <button type="button" class="auth-tab" data-auth-mode="signup">Criar conta</button>
+      </div>
+
+      <form id="formAuth" class="form-stack">
+        <div class="field">
+          <label for="authEmail">E-mail</label>
+          <input type="email" id="authEmail" class="input" required placeholder="seuemail@exemplo.com" autocomplete="email">
+        </div>
+        <div class="field">
+          <label for="authPassword">Senha</label>
+          <input type="password" id="authPassword" class="input" required minlength="6" placeholder="Mínimo 6 caracteres" autocomplete="current-password">
+        </div>
+        <div class="auth-msg" id="authMsg" hidden></div>
+        <button type="submit" class="btn btn-primary btn-block" id="btnAuthSubmit">Entrar</button>
+      </form>
+
+      <div class="auth-divider"><span>ou</span></div>
+      <button type="button" class="btn btn-outline btn-block" id="btnContinueOffline">Continuar sem login (Modo Local)</button>
+      <p class="auth-hint">Usa a mesma conta do seu <strong>Controle de Peças</strong> se ambos estiverem no mesmo projeto Supabase.</p>
+    </div>
+  </div>
+
+  <div class="app-shell" id="appShell">
+    <!-- Barra Lateral (Desktop) -->
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="./icon.svg" alt="PinoutLab" class="brand-logo">
+        <div>
+          <h1>PinoutLab</h1>
+          <span class="sync-badge" id="cloudStatusBadge">7.619 pinos</span>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="catalogo">
+          <span class="nav-icon">🧭</span>
+          <span>Catálogo</span>
+          <span class="nav-pill" id="navCatalogCount">0</span>
+        </button>
+        <button class="nav-item" data-tab="visualizador">
+          <span class="nav-icon">🔬</span>
+          <span>Visualizador</span>
+          <span class="nav-pill nav-pill-teal" id="navActiveDiagramTag" hidden>Ativo</span>
+        </button>
+        <button class="nav-item" data-tab="guia">
+          <span class="nav-icon">📖</span>
+          <span>Guia de Sinais</span>
+        </button>
+        <button class="nav-item" data-tab="marcados">
+          <span class="nav-icon">🛠️</span>
+          <span>Pinos Marcados</span>
+          <span class="nav-pill nav-pill-warn" id="navMarkedCount">0</span>
+        </button>
+        <button class="nav-item" data-tab="importar">
+          <span class="nav-icon">📥</span>
+          <span>Importar Soquete</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-quick">
+        <div class="sidebar-section-label">Acesso Rápido</div>
+        <button class="quick-link" data-open-id="lga1155"><span>🔷</span> Intel LGA 1155 <small>1.155p</small></button>
+        <button class="quick-link" data-open-id="lga1150"><span>🔷</span> Intel LGA 1150 <small>1.150p</small></button>
+        <button class="quick-link" data-open-id="am4"><span>🔴</span> AMD AM4 <small>1.331p</small></button>
+        <button class="quick-link" data-open-id="am5"><span>🔴</span> AMD AM5 <small>1.718p</small></button>
+        <button class="quick-link" data-open-id="gpu-pcie-x16"><span>🎮</span> GPU PCIe x16 <small>164p</small></button>
+        <button class="quick-link" data-open-id="gpu-12vhpwr"><span>⚡</span> 12VHPWR 600W <small>16p</small></button>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="user-email-pill" id="sidebarUserEmail" hidden></div>
+        <button class="btn btn-primary btn-block" id="btnGoImportSidebar">+ Importar Diagrama</button>
+        <button class="btn btn-outline btn-sm btn-block" id="btnToggleThemeSidebar">☀️ Mudar para Claro</button>
+        <button class="btn btn-outline btn-sm btn-block" id="btnAuthActionSidebar" hidden>🔑 Entrar na Nuvem</button>
+      </div>
+    </aside>
+
+    <!-- Área Principal -->
+    <div class="main-area">
+      <!-- Cabeçalho Mobile -->
+      <header class="mobile-header">
+        <div class="mobile-brand">
+          <img src="./icon.svg" alt="PinoutLab" class="brand-logo-sm">
+          <div>
+            <strong>PinoutLab</strong>
+            <span class="sync-badge-sm" id="mobileCloudBadge">Pinouts Vetoriais</span>
+          </div>
+        </div>
+        <div class="mobile-header-actions">
+          <button class="btn btn-sm btn-outline" id="btnAuthActionMobile" hidden title="Conta na nuvem">☁️</button>
+          <button class="btn btn-sm btn-outline" id="btnToggleThemeMobile" title="Alternar tema">☀️</button>
+          <button class="btn btn-sm btn-primary" id="btnGoImportMobile">+ Importar</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- ==================== ABA 1: CATÁLOGO ==================== -->
+        <section class="tab-panel active" id="tab-catalogo">
+          <div class="page-header">
+            <div>
+              <h2>Catálogo de Diagramas &amp; Pinouts</h2>
+              <p class="subtitle">Mapas vetoriais de alta precisão extraídos de datasheets oficiais — zoom infinito sem perder qualidade.</p>
+            </div>
+            <div class="header-stats">
+              <div class="mini-stat">
+                <strong id="statSockets">6</strong>
+                <span>Soquetes CPU</span>
+              </div>
+              <div class="mini-stat">
+                <strong id="statGpus">7</strong>
+                <span>GPU &amp; Vídeo</span>
+              </div>
+              <div class="mini-stat">
+                <strong id="statMobo">5</strong>
+                <span>Placa &amp; Fonte</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="toolbar-card">
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="catalogSearch" class="input" placeholder="Buscar soquete, placa de vídeo, conector ou geração (ex.: LGA 1155, AM4, PCIe, HDMI, 12VHPWR, ATX)...">
+            </div>
+            <div class="filter-pills" id="catalogFilters">
+              <button class="pill active" data-cat="all">Todos</button>
+              <button class="pill" data-cat="cpu-intel">🔷 Soquetes Intel</button>
+              <button class="pill" data-cat="cpu-amd">🔴 Soquetes AMD</button>
+              <button class="pill" data-cat="gpu">🎮 Placas de Vídeo &amp; Vídeo</button>
+              <button class="pill" data-cat="mobo">🔌 Placa-Mãe &amp; Fonte</button>
+              <button class="pill" data-cat="custom">⭐ Importados</button>
+            </div>
+          </div>
+
+          <div class="catalog-grid" id="catalogGrid"></div>
+        </section>
+
+        <!-- ==================== ABA 2: VISUALIZADOR INTERATIVO ==================== -->
+        <section class="tab-panel" id="tab-visualizador">
+          <div class="viewer-topbar">
+            <div class="viewer-title-group">
+              <button class="btn btn-outline btn-sm" id="btnBackCatalog">← Catálogo</button>
+              <div>
+                <div class="viewer-heading-row">
+                  <h2 id="viewerTitle">Selecione um diagrama</h2>
+                  <span class="badge badge-teal" id="viewerPinCountBadge">0 pinos</span>
+                </div>
+                <p class="viewer-subtitle" id="viewerSubtitle">Escolha um soquete ou conector no catálogo para inspecionar pino por pino.</p>
+              </div>
+            </div>
+
+            <div class="viewer-controls">
+              <div class="pin-search-wrap">
+                <input type="text" id="pinSearchInput" class="input input-sm" placeholder="Buscar pino (ex.: AF24, VCC, PEG, B14)...">
+                <span class="search-match-count" id="pinSearchCount"></span>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-outline btn-sm" id="btnZoomOut" title="Diminuir zoom">−</button>
+                <button class="btn btn-outline btn-sm" id="btnZoomReset" title="Ajustar à tela">100%</button>
+                <button class="btn btn-outline btn-sm" id="btnZoomIn" title="Aumentar zoom">+</button>
+              </div>
+              <button class="btn btn-outline btn-sm" id="btnMirror" title="Alternar entre vista do soquete e vista da CPU">⇄ Espelhar</button>
+              <button class="btn btn-outline btn-sm" id="btnRotate" title="Girar 90 graus">↻ 90°</button>
+              <button class="btn btn-outline btn-sm" id="btnExportPng" title="Baixar imagem em alta resolução">📷 PNG</button>
+            </div>
+          </div>
+
+          <!-- Banner de orientação + legenda interativa -->
+          <div class="viewer-info-strip">
+            <div class="orientation-pill" id="orientationPill">Vista: Padrão (0°)</div>
+            <div class="view-note" id="viewerNote"></div>
+          </div>
+
+          <div class="legend-bar" id="legendBar"></div>
+
+          <!-- Área de trabalho: Canvas + Inspetor Lateral -->
+          <div class="viewer-workspace">
+            <div class="canvas-stage" id="canvasStage">
+              <canvas id="pinCanvas"></canvas>
+              <div class="canvas-loading" id="canvasLoading" hidden>
+                <div class="spinner"></div>
+                <span>Carregando mapa de pinos...</span>
+              </div>
+              <div class="canvas-hud" id="canvasHud">
+                <span>🖱️ Roda do mouse: Zoom • Arrastar: Mover • Clique no pino: Inspecionar</span>
+              </div>
+              <div class="hover-tooltip" id="hoverTooltip" hidden></div>
+            </div>
+
+            <!-- Painel Inspetor do Pino -->
+            <aside class="inspector-panel" id="inspectorPanel">
+              <div class="inspector-empty" id="inspectorEmpty">
+                <div class="inspector-empty-icon">🔬</div>
+                <h3>Clique em qualquer pino</h3>
+                <p>Passe o mouse para pré-visualizar ou clique em um pino no diagrama para ver o nome completo do sinal, o que ele faz, o impacto caso esteja torto/quebrado e marcar para reparo.</p>
+                <div class="inspector-tips">
+                  <div class="tip-item"><strong>Dica 1:</strong> Use <b>Espelhar</b> para alternar entre olhar o <em>soquete na placa-mãe</em> e olhar a <em>parte de baixo do processador</em>.</div>
+                  <div class="tip-item"><strong>Dica 2:</strong> Clique nas etiquetas de cor acima para isolar só Memória, PCIe, Alimentação ou Terra.</div>
+                </div>
+              </div>
+
+              <div class="inspector-detail" id="inspectorDetail" hidden>
+                <div class="inspector-pin-header">
+                  <div>
+                    <span class="pin-coord-badge" id="inspCoord">A1</span>
+                    <span class="pin-cat-badge" id="inspCategory">Alimentação</span>
+                  </div>
+                  <button class="btn btn-outline btn-xs" id="btnHighlightSameNet" title="Destacar todos os pinos com este mesmo sinal">✨ Mesma malha</button>
+                </div>
+
+                <h3 class="pin-signal-title" id="inspSignal">VCC</h3>
+                <div class="pin-meta-tags" id="inspMetaTags"></div>
+
+                <div class="insp-card">
+                  <div class="insp-card-label">O que este pino faz</div>
+                  <p id="inspDescription"></p>
+                </div>
+
+                <div class="insp-card" id="inspImpactCard">
+                  <div class="insp-card-label">Impacto se torto / quebrado / sem contato</div>
+                  <div class="severity-row">
+                    <span class="severity-badge" id="inspSeverityBadge">Crítico</span>
+                  </div>
+                  <p id="inspImpact"></p>
+                </div>
+
+                <div class="insp-card">
+                  <div class="insp-card-label">Dica de medição na bancada</div>
+                  <p id="inspBenchTip"></p>
+                </div>
+
+                <!-- Marcador de Reparo na Bancada -->
+                <div class="insp-card insp-repair-card">
+                  <div class="insp-card-label">Marcar este pino (salvo neste aparelho)</div>
+                  <div class="mark-buttons" id="markButtons">
+                    <button class="mark-btn" data-status="">Normal</button>
+                    <button class="mark-btn mark-bent" data-status="bent">⚠️ Torto</button>
+                    <button class="mark-btn mark-broken" data-status="broken">❌ Quebrado</button>
+                    <button class="mark-btn mark-short" data-status="short">⚡ Curto</button>
+                  </div>
+                  <textarea id="inspNoteInput" class="input input-note" rows="2" placeholder="Anotação pessoal (ex.: medição diodo 0.420V, pino reerguido, cliente João)..."></textarea>
+                  <button class="btn btn-primary btn-sm btn-block" id="btnSavePinMark">💾 Salvar marcação</button>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- ==================== ABA 3: GUIA DE SINAIS ==================== -->
+        <section class="tab-panel" id="tab-guia">
+          <div class="page-header">
+            <div>
+              <h2>Guia de Sinais de Bancada</h2>
+              <p class="subtitle">Entenda rapidamente o significado das siglas nos diagramas Intel, AMD, PCIe, GPU e ATX.</p>
+            </div>
+          </div>
+
+          <div class="toolbar-card">
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="guideSearch" class="input" placeholder="Pesquisar sigla (ex.: VSS, VCC, SA_DQ, PEG, DMI, PERST, PROCHOT, RSVD, HPD)...">
+            </div>
+          </div>
+
+          <div class="guide-grid" id="guideGrid"></div>
+        </section>
+
+        <!-- ==================== ABA 4: PINOS MARCADOS ==================== -->
+        <section class="tab-panel" id="tab-marcados">
+          <div class="page-header">
+            <div>
+              <h2>Pinos Marcados &amp; Anotações de Reparo</h2>
+              <p class="subtitle">Acompanhe os pinos tortos, quebrados ou em curto que você marcou durante seus diagnósticos.</p>
+            </div>
+            <div class="header-actions">
+              <button class="btn btn-outline btn-sm" id="btnExportMarks">📤 Exportar Relatório</button>
+              <button class="btn btn-danger-outline btn-sm" id="btnClearAllMarks">🗑️ Limpar tudo</button>
+            </div>
+          </div>
+
+          <div id="markedListContainer" class="marked-list"></div>
+        </section>
+
+        <!-- ==================== ABA 5: IMPORTAR SOQUETE ==================== -->
+        <section class="tab-panel" id="tab-importar">
+          <div class="page-header">
+            <div>
+              <h2>Importar Novo Soquete ou Diagrama</h2>
+              <p class="subtitle">Adicione LGA 1151, LGA 1200, LGA 1700, LGA 1851, BGA de GPU ou qualquer tabela de pinos em segundos.</p>
+            </div>
+          </div>
+
+          <div class="import-layout">
+            <div class="card">
+              <h3>Colar Tabela (CSV / Excel / Datasheet) ou Enviar Arquivo</h3>
+              <p class="muted">Aceita arquivos <code>.csv</code>, <code>.tsv</code>, <code>.txt</code>, <code>.json</code> ou biblioteca Eagle <code>.lbr</code>. Cada linha pode ser <code>Coordenada, Sinal</code> (ex.: <code>A1, VSS</code>) ou <code>Sinal, Coordenada</code>.</p>
+
+              <div class="form-grid">
+                <div class="field">
+                  <label for="impName">Nome do Diagrama *</label>
+                  <input type="text" id="impName" class="input" placeholder="Ex.: Intel LGA 1700 (12ª–14ª Ger.)">
+                </div>
+                <div class="field">
+                  <label for="impCategory">Categoria</label>
+                  <select id="impCategory" class="input">
+                    <option value="cpu-intel">Soquete Intel</option>
+                    <option value="cpu-amd">Soquete AMD</option>
+                    <option value="gpu">Placa de Vídeo / GPU</option>
+                    <option value="mobo">Placa-Mãe / Conector</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="impFamily">Descrição / Família</label>
+                <input type="text" id="impFamily" class="input" placeholder="Ex.: Core i3/i5/i7/i9 12ª a 14ª Geração ou GPU RTX 3060 GA106">
+              </div>
+
+              <div class="field">
+                <label for="impFile">Enviar arquivo (.csv, .txt, .json, .lbr)</label>
+                <input type="file" id="impFile" class="input" accept=".csv,.tsv,.txt,.json,.lbr">
+              </div>
+
+              <div class="field">
+                <label for="impText">Ou cole os pinos aqui (um por linha)</label>
+                <textarea id="impText" class="input code-textarea" rows="8" placeholder="A1, VSS&#10;A2, VCC&#10;A3, SA_DQ[0]&#10;A4, PEG_RXP[0]&#10;B1, DMI_TXP[0]"></textarea>
+              </div>
+
+              <div id="impFeedback" class="feedback-msg" hidden></div>
+
+              <div class="form-actions">
+                <button class="btn btn-primary" id="btnRunImport">✨ Gerar Mapa Vetorial Interativo</button>
+                <button class="btn btn-outline" id="btnLoadSampleImport">Carregar exemplo</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Como conseguir novos pinouts oficiais</h3>
+              <ul class="help-list">
+                <li><strong>Intel (LGA 1151 / 1200 / 1700 / 1851):</strong> baixe a planilha de Ballout / Datasheet Vol. 1 da Intel, copie as colunas <em>Land #</em> e <em>Signal Name</em> e cole diretamente aqui.</li>
+                <li><strong>OpenBoardView / KiCad / Eagle:</strong> arquivos <code>.lbr</code> (Eagle XML) de soquetes ou chips BGA podem ser enviados direto no campo de arquivo acima — o PinoutLab lê todos os pinos automaticamente!</li>
+                <li><strong>Categorização automática:</strong> o sistema reconhece automaticamente <code>VCC</code>, <code>VSS</code>, <code>DDR/SA_DQ/SB_DQ/MA/MB</code>, <code>PEG/PCIE</code>, <code>DMI</code>, <code>DP/DDI/HDMI</code>, <code>USB</code>, <code>RSVD</code> e aplica cores e explicações em português!</li>
+                <li><strong>Salvo no seu navegador:</strong> os diagramas que você importar ficam salvos localmente e aparecem na aba <em>Catálogo → Importados</em>.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Navegação Inferior (Mobile) -->
+    <nav class="bottom-nav">
+      <button class="bottom-nav-item active" data-tab="catalogo">
+        <span>🧭</span>
+        <small>Catálogo</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="visualizador">
+        <span>🔬</span>
+        <small>Mapa</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="guia">
+        <span>📖</span>
+        <small>Sinais</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="marcados">
+        <span>🛠️</span>
+        <small>Marcados</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="importar">
+        <span>📥</span>
+        <small>Importar</small>
+      </button>
+    </nav>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js?v=2"></script>
+  <script src="./sockets-data.js?v=2"></script>
+  <script src="./connectors.js?v=2"></script>
+  <script src="./app.js?v=2"></script>
+</body>
+</html>

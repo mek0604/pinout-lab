@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14b8a6"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#0b1120"/>
+  <rect x="3" y="3" width="58" height="58" rx="12" fill="none" stroke="url(#g)" stroke-width="2.5"/>
+  <!-- CPU pins -->
+  <g stroke="#14b8a6" stroke-width="2.5" stroke-linecap="round">
+    <line x1="20" y1="10" x2="20" y2="16"/><line x1="28" y1="10" x2="28" y2="16"/><line x1="36" y1="10" x2="36" y2="16"/><line x1="44" y1="10" x2="44" y2="16"/>
+    <line x1="20" y1="48" x2="20" y2="54"/><line x1="28" y1="48" x2="28" y2="54"/><line x1="36" y1="48" x2="36" y2="54"/><line x1="44" y1="48" x2="44" y2="54"/>
+    <line x1="10" y1="20" x2="16" y2="20"/><line x1="10" y1="28" x2="16" y2="28"/><line x1="10" y1="36" x2="16" y2="36"/><line x1="10" y1="44" x2="16" y2="44"/>
+    <line x1="48" y1="20" x2="54" y2="20"/><line x1="48" y1="28" x2="54" y2="28"/><line x1="48" y1="36" x2="54" y2="36"/><line x1="48" y1="44" x2="54" y2="44"/>
+  </g>
+  <rect x="16" y="16" width="32" height="32" rx="6" fill="#131c2e" stroke="url(#g)" stroke-width="2.5"/>
+  <!-- Mini pin matrix inside -->
+  <g fill="#fbbf24">
+    <rect x="21" y="21" width="4" height="4" rx="1"/><rect x="27" y="21" width="4" height="4" rx="1" fill="#14b8a6"/><rect x="33" y="21" width="4" height="4" rx="1" fill="#60a5fa"/><rect x="39" y="21" width="4" height="4" rx="1" fill="#f87171"/>
+    <rect x="21" y="27" width="4" height="4" rx="1" fill="#14b8a6"/><rect x="39" y="27" width="4" height="4" rx="1" fill="#c084fc"/>
+    <rect x="21" y="33" width="4" height="4" rx="1" fill="#60a5fa"/><rect x="39" y="33" width="4" height="4" rx="1" fill="#10b981"/>
+    <rect x="21" y="39" width="4" height="4" rx="1" fill="#f87171"/><rect x="27" y="39" width="4" height="4" rx="1" fill="#fbbf24"/><rect x="33" y="39" width="4" height="4" rx="1" fill="#10b981"/><rect x="39" y="39" width="4" height="4" rx="1" fill="#14b8a6"/>
+  </g>
+</svg>

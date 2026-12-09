@@ -319,6 +319,7 @@
               <input type="file" id="bvFileInput" accept=".brd,.bdv,.asc,.bvr,.cad,.fz,.bv,.json" hidden>
               <input type="file" id="bvPdfInput" accept=".pdf" hidden>
               <button class="cad-btn cad-btn-primary" id="btnOpenBoardFile" title="Abrir arquivo BoardView (.brd, .bdv, .asc, .bvr, .cad, .fz)">📂 Abrir</button>
+              <button class="cad-btn" id="btnFzKeyModal" title="Configurar chave FZKey do OpenBoardView para arquivos .fz da ASUS">🔑 FZKey</button>
               <button class="cad-btn cad-btn-cloud" id="btnSaveBoardCloud" title="Salvar esta placa na sua Biblioteca na nuvem" hidden>☁️ Salvar</button>
               <button class="cad-btn" id="btnOpenPdfSchematic" title="Abrir Esquema Elétrico PDF lado a lado">📄 PDF</button>
               <button class="cad-btn" id="btnClosePdfSchematic" hidden title="Fechar PDF">✕ PDF</button>
@@ -437,6 +438,28 @@
                 <input type="text" id="bvModelFilterInput" class="input input-sm bv-picker-search" placeholder="Filtrar por modelo, marca ou chipset (H61, A320, B550, H81, H110, B365, GPU)...">
               </div>
               <div class="bv-picker-grid" id="bvRealBoardPills"></div>
+            </div>
+          </div>
+
+          <!-- Modal de Chave FZKey (compatível com OpenBoardView para .fz da ASUS) -->
+          <div class="bv-picker-overlay" id="bvFzKeyModal" hidden>
+            <div class="bv-picker-dialog" style="max-width:560px">
+              <div class="bv-picker-head">
+                <div>
+                  <h3>🔑 Chave FZKey (OpenBoardView / ASUS .fz)</h3>
+                  <p class="viewer-subtitle">Igual nas Preferências do OpenBoardView: cole os 44 blocos hexadecimais da sua chave FZKey para abrir arquivos .fz da ASUS direto no navegador.</p>
+                </div>
+                <button class="btn btn-outline btn-sm" id="btnCloseFzKey">✕</button>
+              </div>
+              <div style="padding:16px 18px;display:flex;flex-direction:column;gap:10px">
+                <textarea id="bvFzKeyInput" class="input code-textarea" rows="5" placeholder="Cole aqui os 44 valores hexadecimais da FZKey (do seu OpenBoardView / obi.conf)..."></textarea>
+                <div id="bvFzKeyStatus" class="feedback-msg" hidden></div>
+                <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+                  <button type="button" class="btn btn-outline btn-sm" id="btnClearFzKey">Limpar chave</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnSaveFzKey">💾 Salvar FZKey e Abrir</button>
+                </div>
+                <p class="muted" style="margin:0;font-size:0.76rem">A chave fica salva apenas localmente neste navegador (<code>localStorage</code>) e nunca é enviada para servidores públicos.</p>
+              </div>
             </div>
           </div>
         </section>
@@ -575,7 +598,7 @@
   <script src="./sockets-data.js?v=8"></script>
   <script src="./connectors.js?v=8"></script>
   <script src="./boards-index.js?v=8"></script>
-  <script src="./boardview.js?v=8"></script>
-  <script src="./app.js?v=8"></script>
+  <script src="./boardview.js?v=9"></script>
+  <script src="./app.js?v=9"></script>
 </body>
 </html>

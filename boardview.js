@@ -470,19 +470,6 @@ window.PinoutBoardView = (function () {
     return finalizeParsedBoard(fileName, "BoardView (.fz)", outline, parts, allPins);
   }
 
-  async function decompressRawDeflate(u8Slice) {
-    if (typeof DecompressionStream === "undefined") {
-      throw new Error("Seu navegador não suporta descompressão nativa de .fz (atualize Chrome/Edge).");
-    }
-    const ds = new DecompressionStream("deflate-raw");
-    const writer = ds.writable.getWriter();
-    writer.write(u8Slice);
-    writer.close();
-    const resp = new Response(ds.readable);
-    const buf = await resp.arrayBuffer();
-    return bytesToLatin1(new Uint8Array(buf));
-  }
-
   function finalizeParsedBoard(name, source, outline, parts, pins) {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     const expand = (x, y) => { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; };
@@ -570,20 +557,176 @@ window.PinoutBoardView = (function () {
     };
   }
 
-  async function parseBoardViewBuffer(arrayBuffer, fileName) {
+  const FZ_KEY_PARITY = [0,1,1,0,1,0,1,0,0,0,1,0,0,1,1,0,1,1,0,1,0,0,0,1,1,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,1,1,0,1];
+
+  function parseFzKeyString(str) {
+    const matches = String(str || "").match(/0x[0-9a-fA-F]{1,8}|[0-9a-fA-F]{8}/g);
+    if (!matches || matches.length !== 44) return null;
+    const out = new Uint32Array(44);
+    for (let i = 0; i < 44; i++) out[i] = parseInt(matches[i], 16) >>> 0;
+    return out;
+  }
+
+  function validateFzKey(keyArr) {
+    if (!keyArr || keyArr.length !== 44) return false;
+    for (let i = 0; i < 44; i++) {
+      let tmp = keyArr[i] >>> 0;
+      tmp ^= tmp >>> 16;
+      tmp ^= tmp >>> 8;
+      tmp ^= tmp >>> 4;
+      tmp ^= tmp >>> 2;
+      tmp ^= tmp >>> 1;
+      tmp = (~tmp) & 1;
+      if (tmp !== FZ_KEY_PARITY[i]) return false;
+    }
+    return true;
+  }
+
+  function rotl32(a, b) {
+    const s = b & 31;
+    return ((a << s) | (a >>> (32 - s))) >>> 0;
+  }
+
+  function decodeFzRc6(u8, key) {
+    const out = new Uint8Array(u8.length);
+    const ibuf = new Uint8Array(16);
+    let A = 0, B = 0, C = 0, D = 0;
+    for (let pos = 0; pos < u8.length; pos++) {
+      B = (B + key[0]) >>> 0;
+      D = (D + key[1]) >>> 0;
+      for (let i = 1; i <= 20; i++) {
+        const t = rotl32(Math.imul(B, (2 * B + 1) >>> 0) >>> 0, 5);
+        const u = rotl32(Math.imul(D, (2 * D + 1) >>> 0) >>> 0, 5);
+        A = (rotl32((A ^ t) >>> 0, u) + key[2 * i]) >>> 0;
+        C = (rotl32((C ^ u) >>> 0, t) + key[2 * i + 1]) >>> 0;
+        const tmp = A; A = B; B = C; C = D; D = tmp;
+      }
+      A = (A + key[42]) >>> 0;
+      const cur = u8[pos];
+      out[pos] = (cur ^ (A & 0xff)) & 0xff;
+      for (let k = 0; k < 15; k++) ibuf[k] = ibuf[k + 1];
+      ibuf[15] = cur;
+      A = (ibuf[0] | (ibuf[1] << 8) | (ibuf[2] << 16) | (ibuf[3] << 24)) >>> 0;
+      B = (ibuf[4] | (ibuf[5] << 8) | (ibuf[6] << 16) | (ibuf[7] << 24)) >>> 0;
+      C = (ibuf[8] | (ibuf[9] << 8) | (ibuf[10] << 16) | (ibuf[11] << 24)) >>> 0;
+      D = (ibuf[12] | (ibuf[13] << 8) | (ibuf[14] << 16) | (ibuf[15] << 24)) >>> 0;
+    }
+    return out;
+  }
+
+  async function decompressZlibSlice(u8Slice) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("Seu navegador não suporta descompressão nativa de .fz (atualize Chrome/Edge).");
+    }
+    // Tenta zlib completo ('deflate') e fallback para raw deflate pulando 2 bytes de cabeçalho
+    try {
+      const ds = new DecompressionStream("deflate");
+      const w = ds.writable.getWriter();
+      w.write(u8Slice);
+      w.close();
+      const buf = await new Response(ds.readable).arrayBuffer();
+      return bytesToLatin1(new Uint8Array(buf));
+    } catch {
+      const raw = u8Slice.length > 2 && u8Slice[0] === 0x78 ? u8Slice.subarray(2) : u8Slice;
+      const ds = new DecompressionStream("deflate-raw");
+      const w = ds.writable.getWriter();
+      w.write(raw);
+      w.close();
+      const buf = await new Response(ds.readable).arrayBuffer();
+      return bytesToLatin1(new Uint8Array(buf));
+    }
+  }
+
+  function applyFzDescrToBoard(board, descrText) {
+    if (!descrText) return;
+    const descMap = new Map();
+    const lines = descrText.split(/\r?\n/);
+    for (let i = 2; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line || line.startsWith("s")) continue;
+      const cols = line.split("\t");
+      if (cols.length < 4) continue;
+      const desc = (cols[1] || "").trim();
+      const locs = (cols[3] || "").trim().split(/[\s,]+/).filter(Boolean);
+      if (!desc || !locs.length) continue;
+      for (const ref of locs) descMap.set(ref.toUpperCase(), desc);
+    }
+    if (!descMap.size) return;
+    for (const pt of board.parts) {
+      const d = descMap.get(pt.ref.toUpperCase());
+      if (d) {
+        pt.dev = pt.dev ? `${d} (${pt.dev})` : d;
+        pt.title = `${pt.ref} — ${pt.dev}`;
+      }
+    }
+  }
+
+  async function parseBoardViewBuffer(arrayBuffer, fileName, options) {
     const u8 = new Uint8Array(arrayBuffer);
-    // Suporte nativo a .fz (zlib com cabeçalho 4 bytes [6..] ou zlib direto [2..])
-    if (fileName.toLowerCase().endsWith(".fz") || (u8.length > 8 && u8[4] === 0x78 && (u8[5] === 0x9c || u8[5] === 0xda || u8[5] === 0x01))) {
-      let text = null;
-      if (u8.length > 8 && u8[4] === 0x78) {
-        text = await decompressRawDeflate(u8.subarray(6));
-      } else if (u8.length > 4 && u8[0] === 0x78) {
-        text = await decompressRawDeflate(u8.subarray(2));
+    const opts = options || {};
+    const isFzExt = fileName.toLowerCase().endsWith(".fz");
+    const hasUnencZlibAt4 = u8.length > 8 && u8[4] === 0x78 && (u8[5] === 0x9c || u8[5] === 0xda || u8[5] === 0x01 || u8[5] === 0x5e);
+
+    if (isFzExt || hasUnencZlibAt4) {
+      let decoded = u8;
+      let isEncryptedFz = false;
+
+      if (!hasUnencZlibAt4 && !(u8.length > 4 && u8[0] === 0x78)) {
+        // Verifica se é texto puro A!REFDES!
+        const headAscii = bytesToLatin1(u8.subarray(0, Math.min(256, u8.length)));
+        if (headAscii.includes("A!REFDES!") || headAscii.includes("A!UNIT!")) {
+          return parseAsrockFzText(bytesToLatin1(u8).replace(/,/g, "."), fileName);
+        }
+        isEncryptedFz = true;
+        const keyArr = opts.fzKey ? parseFzKeyString(opts.fzKey) : null;
+        if (!keyArr || !validateFzKey(keyArr)) {
+          const err = new Error("Este arquivo .fz da ASUS é criptografado. Configure sua chave FZKey (igual no OpenBoardView) clicando no botão 🔑 FZKey.");
+          err.code = "FZ_KEY_REQUIRED";
+          throw err;
+        }
+        decoded = decodeFzRc6(u8, keyArr);
       }
-      if (text && (text.includes("A!REFDES!") || text.includes("A!NET_NAME!"))) {
-        return parseAsrockFzText(text, fileName);
+
+      // Split OpenBoardView (content + descr opcional)
+      let contentText = null;
+      let descrText = null;
+      if (decoded.length > 12) {
+        const view = new DataView(decoded.buffer, decoded.byteOffset, decoded.byteLength);
+        const descrLen = view.getUint32(decoded.length - 4, true);
+        if (descrLen > 0 && descrLen < decoded.length - 8) {
+          const contentEnd = decoded.length - descrLen + 4;
+          if (contentEnd > 6 && contentEnd <= decoded.length && decoded[4] === 0x78) {
+            try {
+              contentText = await decompressZlibSlice(decoded.subarray(4, contentEnd));
+              if (contentEnd < decoded.length - 4 && decoded[contentEnd] === 0x78) {
+                try { descrText = await decompressZlibSlice(decoded.subarray(contentEnd, decoded.length - 4)); } catch {}
+              }
+            } catch {}
+          }
+        }
       }
-      throw new Error("Este arquivo .fz está criptografado com chave proprietária da ASUS/OpenBoardView. Arquivos .fz sem criptografia (ex.: ASRock) abrem direto.");
+
+      // Fallback para ASRock .fz padrão (zlib único começando em [4..] ou [0..])
+      if (!contentText) {
+        if (decoded.length > 8 && decoded[4] === 0x78) {
+          contentText = await decompressZlibSlice(decoded.subarray(4));
+        } else if (decoded.length > 4 && decoded[0] === 0x78) {
+          contentText = await decompressZlibSlice(decoded);
+        }
+      }
+
+      if (contentText && (contentText.includes("A!REFDES!") || contentText.includes("A!NET_NAME!"))) {
+        const board = parseAsrockFzText(contentText.replace(/,/g, "."), fileName);
+        board.source = isEncryptedFz ? "BoardView (.fz ASUS)" : "BoardView (.fz)";
+        if (descrText) applyFzDescrToBoard(board, descrText);
+        return board;
+      }
+
+      const err = new Error(isEncryptedFz
+        ? "A chave FZKey configurada não conseguiu decodificar este .fz. Confira se os 44 blocos hexadecimais da sua FZKey estão corretos."
+        : "Não foi possível descompactar este arquivo .fz.");
+      if (isEncryptedFz) err.code = "FZ_KEY_REQUIRED";
+      throw err;
     }
 
     const rawLatin = bytesToLatin1(u8);
@@ -604,13 +747,15 @@ window.PinoutBoardView = (function () {
     if (rawLatin.includes("BRDOUT:") && rawLatin.includes("NETS:")) return parseBrd2(rawLatin, fileName);
     const decBrd = decodeLandrexBrd(u8);
     if (decBrd.includes("var_data:") || decBrd.includes("Parts:") || decBrd.includes("Pins:")) return parseLandrexBrd(decBrd, fileName);
-    throw new Error("Formato não reconhecido. Use .brd (Landrex/BRD2), .bdv (Honhan), .asc (ASUS), .bvr, .cad (GenCAD), .fz (ASRock) ou .json.");
+    throw new Error("Formato não reconhecido. Use .brd (Landrex/BRD2), .bdv (Honhan), .asc (ASUS), .bvr, .cad (GenCAD), .fz (ASRock/ASUS) ou .json.");
   }
 
   return {
     COMP_TYPES,
     inflateRealBoard,
     compactRealBoard,
+    parseFzKeyString,
+    validateFzKey,
     parseBoardViewBuffer
   };
 })();

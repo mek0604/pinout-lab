@@ -316,6 +316,7 @@
   const STORAGE_CUSTOM_KEY = "pinoutlab_custom_diagrams_v1";
   const STORAGE_BV_NOTES_KEY = "pinoutlab_bv_notes_v1";
   const STORAGE_BV_SAVED_KEY = "pinoutlab_bv_saved_v1";
+  const STORAGE_BV_FZKEY = "pinoutlab_fzkey_v1";
   const STORAGE_THEME_KEY = "pinoutlab_theme_v1";
   const STORAGE_SKIP_AUTH_KEY = "pinoutlab_skip_auth_v1";
 
@@ -2147,17 +2148,37 @@
     }
 
     // Abrir arquivo BoardView (.brd/.bdv/.asc/.bvr/.cad/.fz/.json)
-    $("btnOpenBoardFile").addEventListener("click", () => $("bvFileInput").click());
-    $("bvFileInput").addEventListener("change", async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
+    let pendingBvFile = null;
+    const updateFzKeyBtn = () => {
+      const k = localStorage.getItem(STORAGE_BV_FZKEY) || "";
+      const ok = Boolean(k && window.PinoutBoardView.validateFzKey && window.PinoutBoardView.validateFzKey(window.PinoutBoardView.parseFzKeyString(k)));
+      if ($("btnFzKeyModal")) {
+        $("btnFzKeyModal").classList.toggle("active", ok);
+        $("btnFzKeyModal").textContent = ok ? "🔑 FZKey ✓" : "🔑 FZKey";
+      }
+    };
+    updateFzKeyBtn();
+
+    const openFzKeyModal = (msg) => {
+      if (!$("bvFzKeyModal")) return;
+      $("bvFzKeyInput").value = localStorage.getItem(STORAGE_BV_FZKEY) || "";
+      const st = $("bvFzKeyStatus");
+      if (msg) { st.textContent = msg; st.className = "feedback-msg err"; st.hidden = false; }
+      else { st.hidden = true; }
+      $("bvFzKeyModal").hidden = false;
+      $("bvFzKeyInput").focus();
+    };
+
+    const tryOpenLocalBoardFile = async (file) => {
       const loadingEl = $("bvLoading");
       const loadingTxt = $("bvLoadingText");
       if (loadingTxt) loadingTxt.textContent = `Lendo ${file.name}...`;
       if (loadingEl) loadingEl.hidden = false;
       try {
         const buf = await file.arrayBuffer();
-        const parsed = await window.PinoutBoardView.parseBoardViewBuffer(buf, file.name);
+        const fzKey = localStorage.getItem(STORAGE_BV_FZKEY) || "";
+        const parsed = await window.PinoutBoardView.parseBoardViewBuffer(buf, file.name, { fzKey });
+        pendingBvFile = null;
         bvState.loadedBoards[parsed.id] = parsed;
         bvState.catalog.unshift({
           id: parsed.id,
@@ -2178,11 +2199,64 @@
         openBoard(parsed);
         showToast(`BoardView "${parsed.name}" aberto (${parsed.parts.length} peças, ${parsed.pins.length} pinos)! Clique em ☁️ Salvar para guardar na sua conta.`);
       } catch (err) {
-        showToast(`Erro ao ler BoardView: ${err.message}`);
+        if (err && err.code === "FZ_KEY_REQUIRED") {
+          pendingBvFile = file;
+          openFzKeyModal(err.message);
+        } else {
+          showToast(`Erro ao ler BoardView: ${err.message}`);
+        }
       } finally {
         if (loadingEl) loadingEl.hidden = true;
-        e.target.value = "";
       }
+    };
+
+    if ($("btnFzKeyModal")) $("btnFzKeyModal").addEventListener("click", () => openFzKeyModal(""));
+    if ($("btnCloseFzKey")) $("btnCloseFzKey").addEventListener("click", () => { $("bvFzKeyModal").hidden = true; });
+    if ($("bvFzKeyModal")) {
+      $("bvFzKeyModal").addEventListener("click", (e) => {
+        if (e.target === $("bvFzKeyModal")) $("bvFzKeyModal").hidden = true;
+      });
+    }
+    if ($("btnClearFzKey")) {
+      $("btnClearFzKey").addEventListener("click", () => {
+        localStorage.removeItem(STORAGE_BV_FZKEY);
+        $("bvFzKeyInput").value = "";
+        $("bvFzKeyStatus").hidden = true;
+        updateFzKeyBtn();
+        showToast("Chave FZKey removida.");
+      });
+    }
+    if ($("btnSaveFzKey")) {
+      $("btnSaveFzKey").addEventListener("click", async () => {
+        const raw = ($("bvFzKeyInput").value || "").trim();
+        const arr = window.PinoutBoardView.parseFzKeyString(raw);
+        const st = $("bvFzKeyStatus");
+        if (!arr || !window.PinoutBoardView.validateFzKey(arr)) {
+          st.textContent = "Chave inválida: é necessário colar os 44 blocos hexadecimais corretos da FZKey do OpenBoardView.";
+          st.className = "feedback-msg err";
+          st.hidden = false;
+          return;
+        }
+        localStorage.setItem(STORAGE_BV_FZKEY, raw);
+        updateFzKeyBtn();
+        st.textContent = "Chave FZKey validada e salva neste navegador!";
+        st.className = "feedback-msg ok";
+        st.hidden = false;
+        $("bvFzKeyModal").hidden = true;
+        showToast("Chave FZKey salva! Agora arquivos .fz da ASUS abrem direto.");
+        if (pendingBvFile) {
+          const f = pendingBvFile;
+          await tryOpenLocalBoardFile(f);
+        }
+      });
+    }
+
+    $("btnOpenBoardFile").addEventListener("click", () => $("bvFileInput").click());
+    $("bvFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      await tryOpenLocalBoardFile(file);
+      e.target.value = "";
     });
 
     // Salvar arquivo aberto na Biblioteca Pessoal (localStorage + Supabase)

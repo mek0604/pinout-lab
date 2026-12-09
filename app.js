@@ -737,8 +737,9 @@
     }
     if (tabName === "placas") {
       setTimeout(() => {
-        if (!bvState.board && window.PinoutBoardView) {
-          openBoard(window.PinoutBoardView.BUILTIN_BOARDS[0]);
+        if (!bvState.board && !bvState.isLoading && bvState.catalog.length > 0) {
+          const preferred = bvState.catalog.find((b) => b.id === "real-gb-h61m-ds2") || bvState.catalog[0];
+          loadAndOpenBoardById(preferred.id);
         } else {
           resizeBvCanvas();
           drawBvCanvas();
@@ -1981,12 +1982,17 @@
     setTimeout(() => openDiagramById(obj.id), 450);
   }
 
-  // ==================== MOTOR INTERATIVO DE PLACAS-MÃE & BOARDVIEW ====================
+  // ==================== MOTOR INTERATIVO DE PLACAS-MÃE & BOARDVIEW (100% REAL) ====================
   const bvCanvas = $("bvCanvas");
   const bvCtx = bvCanvas ? bvCanvas.getContext("2d") : null;
   const bvState = {
-    boards: [],
+    catalog: [],       // Metadados das 22 placas reais + arquivos abertos localmente
+    loadedBoards: {},  // Cache id -> board inflado
+    loadingPromises: {},
+    isLoading: false,
     board: null,
+    activeSocket: "all",
+    modelFilter: "",
     side: "top", // "top" | "bottom"
     scale: 1,
     offsetX: 0,
@@ -1995,7 +2001,6 @@
     hoveredPart: null,
     activeNet: null,
     activeTypeFilter: null,
-    activeSeqStep: null,
     searchQuery: "",
     searchHits: new Set(),
     isDragging: false,
@@ -2008,10 +2013,51 @@
     pdfUrl: null
   };
 
+  function shortBoardLabel(name) {
+    return String(name || "")
+      .replace(/\s*\(Rev[^)]*\)/i, "")
+      .replace(/\s*\/\s*AB350M-HDV/i, "")
+      .replace(/\s*\/\s*MS-7B39/i, "")
+      .trim();
+  }
+
+  function shortSocketTag(socket) {
+    return String(socket || "")
+      .replace(/^Intel\s+/i, "")
+      .replace(/^AMD\s+/i, "")
+      .trim();
+  }
+
   function initBoardViewUI() {
     if (!window.PinoutBoardView || !bvCanvas) return;
-    bvState.boards = [...window.PinoutBoardView.BUILTIN_BOARDS];
+    const rawIdx = Array.isArray(window.PINOUT_REAL_BOARDS_INDEX) ? window.PINOUT_REAL_BOARDS_INDEX : [];
+    bvState.catalog = rawIdx.map((item) => ({
+      id: item.Id || item.id,
+      file: item.File || item.file,
+      brand: item.Brand || item.brand || "",
+      name: item.Name || item.name || "",
+      socket: item.Socket || item.socket || "",
+      chipset: item.Chipset || item.chipset || "",
+      source: item.Source || item.source || "BoardView Real de Fábrica",
+      partCount: item.PartCount || item.partCount || 0,
+      pinCount: item.PinCount || item.pinCount || 0,
+      netCount: item.NetCount || item.netCount || 0,
+      isLocalFile: false
+    }));
+
+    const navBadge = $("navBoardsCount");
+    if (navBadge) navBadge.textContent = String(bvState.catalog.length);
+
+    renderBvSocketFilters();
     renderBvBoardPills();
+
+    const modelFilterEl = $("bvModelFilterInput");
+    if (modelFilterEl) {
+      modelFilterEl.addEventListener("input", (e) => {
+        bvState.modelFilter = e.target.value.trim().toLowerCase();
+        renderBvBoardPills();
+      });
+    }
 
     $("btnOpenBoardFile").addEventListener("click", () => $("bvFileInput").click());
     $("bvFileInput").addEventListener("change", async (e) => {
@@ -2020,8 +2066,25 @@
       try {
         const buf = await file.arrayBuffer();
         const parsed = window.PinoutBoardView.parseBoardViewBuffer(buf, file.name);
-        bvState.boards.push(parsed);
-        renderBvBoardPills();
+        bvState.loadedBoards[parsed.id] = parsed;
+        bvState.catalog.unshift({
+          id: parsed.id,
+          file: null,
+          brand: "Arquivo Local",
+          name: parsed.name,
+          socket: "Arquivo Local",
+          chipset: "",
+          source: parsed.source || "Arquivo Local",
+          partCount: parsed.parts.length,
+          pinCount: parsed.pins.length,
+          netCount: 0,
+          isLocalFile: true
+        });
+        bvState.activeSocket = "all";
+        bvState.modelFilter = "";
+        if ($("bvModelFilterInput")) $("bvModelFilterInput").value = "";
+        if ($("navBoardsCount")) $("navBoardsCount").textContent = String(bvState.catalog.length);
+        renderBvSocketFilters();
         openBoard(parsed);
         showToast(`BoardView "${parsed.name}" carregado (${parsed.parts.length} peças, ${parsed.pins.length} pinos)!`);
       } catch (err) {
@@ -2075,12 +2138,6 @@
       drawBvCanvas();
     });
 
-    $("bvClearSeq").addEventListener("click", () => {
-      bvState.activeSeqStep = null;
-      updateBvSequenceUI();
-      drawBvCanvas();
-    });
-
     $("bvSearchInput").addEventListener("input", (e) => {
       const q = e.target.value.trim().toUpperCase();
       bvState.searchQuery = q;
@@ -2092,9 +2149,10 @@
         for (const pt of bvState.board.parts) {
           const ru = pt.ref.toUpperCase();
           const tu = (pt.title || "").toUpperCase();
+          const du = (pt.dev || "").toUpperCase();
           const hasNet = (pt.nets || []).some((n) => n.toUpperCase().includes(q));
           if (ru === q) exactPart = pt;
-          if (ru.includes(q) || tu.includes(q) || hasNet) {
+          if (ru.includes(q) || tu.includes(q) || du.includes(q) || hasNet) {
             bvState.searchHits.add(pt.ref);
             if (!firstPart) firstPart = pt;
           }
@@ -2246,27 +2304,127 @@
     });
   }
 
-  function openBoardById(id) {
-    switchTab("placas");
-    const found = bvState.boards.find((b) => b.id === id);
-    if (found) {
-      setTimeout(() => openBoard(found), 25);
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error(`Falha ao carregar ${src}`));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function loadAndOpenBoardById(id) {
+    const meta = bvState.catalog.find((b) => b.id === id);
+    if (!meta) return;
+
+    if (bvState.loadedBoards[id]) {
+      openBoard(bvState.loadedBoards[id]);
+      return;
+    }
+
+    bvState.isLoading = true;
+    const loadingEl = $("bvLoading");
+    const loadingTxt = $("bvLoadingText");
+    if (loadingTxt) loadingTxt.textContent = `Carregando ${shortBoardLabel(meta.name)}...`;
+    if (loadingEl) loadingEl.hidden = false;
+
+    try {
+      if (!window.PINOUT_REAL_BOARDS || !window.PINOUT_REAL_BOARDS[id]) {
+        if (!bvState.loadingPromises[id]) {
+          bvState.loadingPromises[id] = loadScriptOnce(`./${meta.file}?v=6`);
+        }
+        await bvState.loadingPromises[id];
+      }
+      const raw = window.PINOUT_REAL_BOARDS && window.PINOUT_REAL_BOARDS[id];
+      if (!raw) throw new Error("Dados do BoardView não encontrados no arquivo.");
+      const inflated = window.PinoutBoardView.inflateRealBoard(raw);
+      bvState.loadedBoards[id] = inflated;
+      openBoard(inflated);
+    } catch (err) {
+      console.error(err);
+      showToast(`Erro ao carregar placa "${shortBoardLabel(meta.name)}": ${err.message}`);
+    } finally {
+      bvState.isLoading = false;
+      if (loadingEl) loadingEl.hidden = true;
     }
   }
 
-  function renderBvBoardPills() {
-    const box = $("bvBoardPills");
+  function openBoardById(id) {
+    switchTab("placas");
+    setTimeout(() => loadAndOpenBoardById(id), 25);
+  }
+
+  function renderBvSocketFilters() {
+    const box = $("bvSocketFilters");
     if (!box) return;
-    box.innerHTML = bvState.boards.map((b) => {
-      const icon = b.isRealBoardView ? "📂 " : b.group === "amd" ? "🔴 " : b.group === "intel" ? "🔷 " : "🔥 ";
-      const label = b.shortLabel || b.name.split("(")[0].trim();
-      return `<button class="pill ${bvState.board && bvState.board.id === b.id ? "active" : ""}" data-bv-id="${escapeHtml(b.id)}">${icon}${escapeHtml(label)}</button>`;
-    }).join("");
-    box.querySelectorAll("[data-bv-id]").forEach((btn) => {
+    const counts = {};
+    bvState.catalog.forEach((b) => {
+      const s = b.socket || "Outros";
+      counts[s] = (counts[s] || 0) + 1;
+    });
+    const order = ["Intel LGA 1155", "AMD AM4", "Intel LGA 1150", "Intel LGA 1151", "Intel LGA 775", "Arquivo Local"];
+    const sockets = Object.keys(counts).sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b);
+    });
+
+    const chipHtml = (val, label, count) =>
+      `<button class="bv-socket-chip ${bvState.activeSocket === val ? "active" : ""}" data-bv-socket="${escapeHtml(val)}">${label} (${count})</button>`;
+
+    box.innerHTML =
+      chipHtml("all", "Todas", bvState.catalog.length) +
+      sockets
+        .map((s) => {
+          const icon = s.startsWith("AMD") ? "🔴 " : s === "Arquivo Local" ? "📂 " : "🔷 ";
+          return chipHtml(s, `${icon}${escapeHtml(shortSocketTag(s))}`, counts[s]);
+        })
+        .join("");
+
+    box.querySelectorAll("[data-bv-socket]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const b = bvState.boards.find((x) => x.id === btn.dataset.bvId);
-        if (b) openBoard(b);
+        bvState.activeSocket = btn.dataset.bvSocket;
+        renderBvSocketFilters();
+        renderBvBoardPills();
       });
+    });
+  }
+
+  function renderBvBoardPills() {
+    const realBox = $("bvRealBoardPills");
+    if (!realBox) return;
+    const q = bvState.modelFilter;
+    const list = bvState.catalog.filter((b) => {
+      if (bvState.activeSocket !== "all" && b.socket !== bvState.activeSocket) return false;
+      if (q) {
+        const hay = `${b.name} ${b.brand} ${b.socket} ${b.chipset}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (!list.length) {
+      realBox.innerHTML = `<span class="meta-tag">Nenhuma placa encontrada para este filtro.</span>`;
+      return;
+    }
+
+    realBox.innerHTML = list
+      .map((b) => {
+        const icon = b.isLocalFile ? "📂" : b.socket.startsWith("AMD") ? "🔴" : "🔷";
+        const isActive = bvState.board && bvState.board.id === b.id;
+        const label = shortBoardLabel(b.name);
+        const sockTag = b.isLocalFile ? "" : `<span class="bv-pill-socket">${escapeHtml(shortSocketTag(b.socket))}</span>`;
+        return `<button class="pill ${isActive ? "active" : ""}" data-bv-id="${escapeHtml(b.id)}" title="${escapeHtml(b.name)} — ${b.partCount} peças / ${b.pinCount} pinos">${icon} ${escapeHtml(label)} ${sockTag}</button>`;
+      })
+      .join("");
+
+    realBox.querySelectorAll("[data-bv-id]").forEach((btn) => {
+      btn.addEventListener("click", () => loadAndOpenBoardById(btn.dataset.bvId));
     });
   }
 
@@ -2276,7 +2434,6 @@
     bvState.hoveredPart = null;
     bvState.activeNet = null;
     bvState.activeTypeFilter = null;
-    bvState.activeSeqStep = null;
     bvState.searchQuery = "";
     bvState.searchHits.clear();
     bvState.side = "top";
@@ -2288,34 +2445,15 @@
     $("bvFlipSide").classList.remove("active");
     $("bvTitle").textContent = board.name;
     $("bvSubtitle").textContent = `${board.subtitle} • ${board.source}`;
-    $("bvStatsBadge").textContent = `${board.parts.length} componentes`;
+    $("bvStatsBadge").textContent = `${board.parts.length.toLocaleString("pt-BR")} peças reais`;
     $("bvInspEmpty").hidden = false;
     $("bvInspDetail").hidden = true;
 
     renderBvBoardPills();
-    renderBvPlatformBanner(board);
     buildBvTypeFilters(board);
-    buildBvSequenceBar(board);
     resizeBvCanvas();
     fitBvToScreen();
     drawBvCanvas();
-  }
-
-  function renderBvPlatformBanner(board) {
-    const el = $("bvPlatformBanner");
-    if (!el) return;
-    if (!board.platformCard) {
-      el.hidden = true;
-      return;
-    }
-    const c = board.platformCard;
-    el.hidden = false;
-    el.innerHTML = `
-      <div class="bv-plat-item"><strong>💾 Tensão da BIOS</strong><span>${escapeHtml(c.bios)}</span></div>
-      <div class="bv-plat-item"><strong>🧬 Memória RAM</strong><span>${escapeHtml(c.ram)}</span></div>
-      <div class="bv-plat-item"><strong>🧠 Chipset / Core</strong><span>${escapeHtml(c.chipset)}</span></div>
-      <div class="bv-plat-item bv-plat-warn"><strong>⚠️ Defeito Campeão de Bancada</strong><span>${escapeHtml(c.topFault)}</span></div>
-    `;
   }
 
   function buildBvTypeFilters(board) {
@@ -2346,45 +2484,6 @@
         drawBvCanvas();
       });
     });
-  }
-
-  function buildBvSequenceBar(board) {
-    const bar = $("bvSequenceBar");
-    if (!board.powerSequence || !board.powerSequence.length) {
-      bar.hidden = true;
-      return;
-    }
-    bar.hidden = false;
-    $("bvSeqPills").innerHTML = board.powerSequence.map((s) => `
-      <button class="seq-pill" data-seq-step="${s.step}">${escapeHtml(s.title)}</button>
-    `).join("");
-    $("bvSeqPills").querySelectorAll("[data-seq-step]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const step = parseInt(btn.dataset.seqStep, 10);
-        bvState.activeSeqStep = bvState.activeSeqStep === step ? null : step;
-        updateBvSequenceUI();
-        drawBvCanvas();
-      });
-    });
-    updateBvSequenceUI();
-  }
-
-  function updateBvSequenceUI() {
-    const step = bvState.activeSeqStep;
-    $("bvClearSeq").hidden = !step;
-    $("bvSeqPills").querySelectorAll("[data-seq-step]").forEach((btn) => {
-      btn.classList.toggle("active", parseInt(btn.dataset.seqStep, 10) === step);
-    });
-    const descEl = $("bvSeqDesc");
-    if (step && bvState.board && bvState.board.powerSequence) {
-      const info = bvState.board.powerSequence.find((s) => s.step === step);
-      if (info) {
-        descEl.innerHTML = `<strong>${escapeHtml(info.title)}:</strong> ${escapeHtml(info.desc)}`;
-        descEl.hidden = false;
-        return;
-      }
-    }
-    descEl.hidden = true;
   }
 
   function resizeBvCanvas() {
@@ -2429,10 +2528,15 @@
   function centerOnBvPart(part) {
     const rect = $("bvCanvasStage").getBoundingClientRect();
     const b = bvState.board.bounds;
+    const targetScale = bvState.board.isRealBoardView
+      ? Math.max(bvState.scale, Math.min(rect.width / Math.max(part.w * 8, 220), 2.8))
+      : Math.max(bvState.scale, 1.0);
+    bvState.scale = targetScale;
     const cx = bvState.side === "bottom" ? (b.minX + b.maxX - (part.x + part.w / 2)) : (part.x + part.w / 2);
     const cy = part.y + part.h / 2;
     bvState.offsetX = rect.width / 2 - cx * bvState.scale;
     bvState.offsetY = rect.height / 2 - cy * bvState.scale;
+    $("bvZoomReset").textContent = `${Math.round(bvState.scale * 100)}%`;
   }
 
   function bvMapX(x) {
@@ -2445,39 +2549,62 @@
     const wx = (sx - bvState.offsetX) / bvState.scale;
     const wy = (sy - bvState.offsetY) / bvState.scale;
     const board = bvState.board;
-    const pinTol = Math.max(8 / bvState.scale, (board.bounds.maxX - board.bounds.minX) * 0.009);
+    // Tolerância estritamente em pixels de tela (7px) — nunca pega componente distante em área vazia!
+    const pinTol = 7 / bvState.scale;
+    const pinTolSq = pinTol * pinTol;
+    const typeFilter = bvState.activeTypeFilter;
 
-    // 1) Primeiro testa pinos individuais (melhor precisão para Net Tracing!)
-    for (let i = board.pins.length - 1; i >= 0; i--) {
+    // 1) Primeiro testa pinos individuais visíveis dentro de 7px reais do cursor
+    let bestPin = null;
+    let bestPinD2 = pinTolSq;
+    for (let i = 0; i < board.pins.length; i++) {
       const p = board.pins[i];
       if (board.isRealBoardView && p.side !== "both" && p.side !== bvState.side) continue;
       const px = bvMapX(p.x);
-      if (Math.hypot(wx - px, wy - p.y) <= pinTol) {
-        const part = board.parts.find((pt) => pt.ref === p.partName);
-        if (part) return { part, pin: p };
+      const dx = wx - px, dy = wy - p.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= bestPinD2) {
+        bestPinD2 = d2;
+        bestPin = p;
       }
     }
+    if (bestPin) {
+      const part = board.parts.find((pt) => pt.ref === bestPin.partName);
+      if (part && (!typeFilter || part.type === typeFilter)) return { part, pin: bestPin };
+    }
 
-    // 2) Depois testa retângulos dos componentes
-    for (let i = board.parts.length - 1; i >= 0; i--) {
+    // 2) Depois testa retângulos dos componentes: em caso de sobreposição, vence o MENOR (ex.: capacitor SMD perto do soquete!)
+    let bestPart = null;
+    let bestArea = Infinity;
+    for (let i = 0; i < board.parts.length; i++) {
       const pt = board.parts[i];
       if (board.isRealBoardView && pt.side !== "both" && pt.side !== bvState.side) continue;
+      if (typeFilter && pt.type !== typeFilter) continue;
       const x1 = bvMapX(pt.x);
       const x2 = bvMapX(pt.x + pt.w);
       const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
       if (wx >= minX && wx <= maxX && wy >= pt.y && wy <= pt.y + pt.h) {
-        return { part: pt, pin: null };
+        const area = pt.w * pt.h;
+        if (area < bestArea) {
+          bestArea = area;
+          bestPart = pt;
+        }
       }
     }
-    return null;
+    return bestPart ? { part: bestPart, pin: null } : null;
   }
 
   function setBvActiveNet(netName) {
     bvState.activeNet = netName || null;
     $("bvClearNet").hidden = !bvState.activeNet;
     if (bvState.activeNet) {
-      const pinsOnNet = bvState.board.pins.filter((p) => p.net === bvState.activeNet).length;
-      $("bvClearNet").textContent = `✕ Malha: ${bvState.activeNet} (${pinsOnNet})`;
+      const allOnNet = bvState.board.pins.filter((p) => p.net === bvState.activeNet);
+      const otherSide = bvState.side === "top" ? "bottom" : "top";
+      const onOther = bvState.board.isRealBoardView
+        ? allOnNet.filter((p) => p.side === otherSide).length
+        : 0;
+      const extra = onOther > 0 ? ` (+${onOther} no ${otherSide === "bottom" ? "Verso" : "Frente"})` : "";
+      $("bvClearNet").textContent = `✕ Malha: ${bvState.activeNet} (${allOnNet.length}${extra})`;
     }
     if (bvState.selectedPart) renderBvInspector(bvState.selectedPart);
   }
@@ -2501,14 +2628,11 @@
     $("bvInspSide").textContent = `Lado: ${part.side === "bottom" ? "Verso" : part.side === "both" ? "Ambos" : "Frente"}`;
     $("bvInspTitle").textContent = part.title || part.ref;
 
-    const toggleCard = (cardId, textId, val) => {
-      $(cardId).hidden = !val;
-      if (val) $(textId).textContent = val;
-    };
-    toggleCard("bvInspVoltCard", "bvInspVolt", part.voltage);
-    toggleCard("bvInspResCard", "bvInspRes", part.resistance);
-    toggleCard("bvInspDescCard", "bvInspDesc", part.desc);
-    toggleCard("bvInspTipCard", "bvInspTip", part.benchTip);
+    const devCard = $("bvInspDevCard");
+    if (devCard) {
+      devCard.hidden = !part.dev;
+      if (part.dev) $("bvInspDev").textContent = part.dev;
+    }
 
     const nets = part.nets || [];
     $("bvInspNets").innerHTML = nets.length
@@ -2576,47 +2700,57 @@
 
     const hasTypeFilter = !!bvState.activeTypeFilter;
     const hasSearch = bvState.searchQuery.length > 0;
-    const hasSeq = !!bvState.activeSeqStep;
     const activeNet = bvState.activeNet;
 
+    // Limites da janela visível no mundo (frustum culling para 60 FPS com 2.500+ peças!)
+    const viewMinX = -bvState.offsetX / bvState.scale - 200;
+    const viewMaxX = (rect.width - bvState.offsetX) / bvState.scale + 200;
+    const viewMinY = -bvState.offsetY / bvState.scale - 200;
+    const viewMaxY = (rect.height - bvState.offsetY) / bvState.scale + 200;
+
     // 2. Componentes (Bobinas, Capacitores, MOSFETs, Chipset, Conectores...)
-    for (const pt of board.parts) {
+    for (let i = 0; i < board.parts.length; i++) {
+      const pt = board.parts[i];
       const wrongSide = board.isRealBoardView && pt.side !== "both" && pt.side !== bvState.side;
       if (wrongSide) continue;
+
+      const x1 = bvMapX(pt.x);
+      const x2 = bvMapX(pt.x + pt.w);
+      const rx = Math.min(x1, x2);
+      const rw = Math.abs(x2 - x1);
+      if (rx + rw < viewMinX || rx > viewMaxX || pt.y + pt.h < viewMinY || pt.y > viewMaxY) continue;
 
       const info = types[pt.type] || types.other;
       const isSelected = bvState.selectedPart === pt;
       const isHovered = bvState.hoveredPart === pt;
       const hasActiveNet = activeNet && (pt.nets || []).includes(activeNet);
       const isSearchHit = hasSearch && bvState.searchHits.has(pt.ref);
-      const isSeqHit = hasSeq && pt.stage === bvState.activeSeqStep;
 
       let alpha = 0.92;
-      if (hasTypeFilter && pt.type !== bvState.activeTypeFilter) alpha = 0.14;
-      if (hasSearch && !isSearchHit) alpha = Math.min(alpha, 0.14);
-      if (hasSeq && !isSeqHit) alpha = Math.min(alpha, 0.18);
-      if (activeNet && !hasActiveNet) alpha = Math.min(alpha, 0.22);
-      if (isSelected || isHovered || hasActiveNet || isSearchHit || isSeqHit) alpha = 1;
-
-      const x1 = bvMapX(pt.x);
-      const x2 = bvMapX(pt.x + pt.w);
-      const rx = Math.min(x1, x2);
-      const rw = Math.abs(x2 - x1);
+      if (hasTypeFilter && pt.type !== bvState.activeTypeFilter) alpha = 0.1;
+      if (hasSearch && !isSearchHit) alpha = Math.min(alpha, 0.12);
+      if (activeNet && !hasActiveNet) alpha = Math.min(alpha, 0.16);
+      if (isSelected || isHovered || hasActiveNet || isSearchHit) alpha = 1;
 
       bvCtx.globalAlpha = alpha;
-      bvCtx.fillStyle = info.color + (board.isRealBoardView ? "44" : "30");
-      bvCtx.strokeStyle = isSelected || isHovered ? "#ffffff" : (hasActiveNet ? "#38bdf8" : (isSeqHit ? "#fbbf24" : info.color));
-      bvCtx.lineWidth = (isSelected || hasActiveNet || isSeqHit ? 3 : 1.5) / Math.max(bvState.scale, 0.4);
-      roundRect(bvCtx, rx, pt.y, rw, pt.h, Math.min(6, rw / 5, pt.h / 5));
-      bvCtx.fill();
-      bvCtx.stroke();
+      bvCtx.fillStyle = info.color + "48";
+      bvCtx.strokeStyle = isSelected || isHovered ? "#ffffff" : (hasActiveNet ? "#38bdf8" : info.color);
+      bvCtx.lineWidth = (isSelected || hasActiveNet ? 2.6 : 1.1) / bvState.scale;
+      if (rw * bvState.scale < 12) {
+        bvCtx.fillRect(rx, pt.y, rw, pt.h);
+        bvCtx.strokeRect(rx, pt.y, rw, pt.h);
+      } else {
+        roundRect(bvCtx, rx, pt.y, rw, pt.h, Math.min(6 / bvState.scale, rw / 5, pt.h / 5));
+        bvCtx.fill();
+        bvCtx.stroke();
+      }
 
-      // Nome do componente visível conforme tamanho na tela
+      // Nome do componente visível conforme tamanho em pixels na tela
       const scrW = rw * bvState.scale;
       const scrH = pt.h * bvState.scale;
-      if (scrW > 24 && scrH > 14) {
+      if (scrW > 26 && scrH > 13) {
         bvCtx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
-        const fontPx = Math.max(8, Math.min(13, Math.min(rw * 0.28, pt.h * 0.42)));
+        const fontPx = Math.max(9 / bvState.scale, Math.min(13 / bvState.scale, Math.min(rw * 0.28, pt.h * 0.48)));
         bvCtx.font = `800 ${fontPx}px ui-monospace, Consolas, monospace`;
         bvCtx.textAlign = "center";
         bvCtx.textBaseline = "middle";
@@ -2624,14 +2758,14 @@
       }
     }
 
-    // 3. Rastreador de Malha Elétrica (Net Tracing: linhas luminosas ligando todos os pontos da malha!)
+    // 3. Rastreador de Malha Elétrica (Net Tracing: linhas luminosas para malhas <= 80 pontos; pads iluminados para malhas enormes como GND!)
     if (activeNet) {
       const netPins = board.pins.filter((p) => p.net === activeNet && (!board.isRealBoardView || p.side === "both" || p.side === bvState.side));
-      if (netPins.length > 1) {
-        bvCtx.globalAlpha = 0.85;
+      if (netPins.length > 1 && netPins.length <= 80) {
+        bvCtx.globalAlpha = 0.82;
         bvCtx.strokeStyle = "#38bdf8";
-        bvCtx.lineWidth = Math.max(2.5 / bvState.scale, (board.bounds.maxX - board.bounds.minX) * 0.0022);
-        bvCtx.setLineDash([8 / bvState.scale, 5 / bvState.scale]);
+        bvCtx.lineWidth = 2.2 / bvState.scale;
+        bvCtx.setLineDash([7 / bvState.scale, 4 / bvState.scale]);
         bvCtx.beginPath();
         for (let i = 0; i < netPins.length; i++) {
           const px = bvMapX(netPins[i].x);
@@ -2643,22 +2777,26 @@
       }
     }
 
-    // 4. Pads / Pinos dos componentes
-    const padR = Math.max(3 / bvState.scale, (board.bounds.maxX - board.bounds.minX) * (board.isRealBoardView ? 0.0022 : 0.0052));
-    for (const p of board.pins) {
+    // 4. Pads / Pinos dos componentes (com culling e LOD)
+    const padR = board.isRealBoardView ? Math.max(2.6 / bvState.scale, 8) : Math.max(3 / bvState.scale, 4.2);
+    const showRegularPads = !board.isRealBoardView || (bvState.scale * 22 >= 3.2);
+    for (let i = 0; i < board.pins.length; i++) {
+      const p = board.pins[i];
       if (board.isRealBoardView && p.side !== "both" && p.side !== bvState.side) continue;
       const isOnNet = activeNet && p.net === activeNet;
-      if (board.isRealBoardView && !isOnNet && bvState.scale * padR < 1.3) continue; // LOD rápido para placas com 10.000+ pads!
-
+      if (!isOnNet && !showRegularPads) continue;
       const px = bvMapX(p.x);
-      bvCtx.globalAlpha = activeNet ? (isOnNet ? 1 : 0.18) : 0.9;
+      if (px < viewMinX || px > viewMaxX || p.y < viewMinY || p.y > viewMaxY) continue;
+
+      bvCtx.globalAlpha = activeNet ? (isOnNet ? 1 : 0.16) : 0.88;
       bvCtx.fillStyle = isOnNet ? "#38bdf8" : (p.net === "GND" ? "#64748b" : "#fbbf24");
+      const rDraw = isOnNet ? Math.max(4.5 / bvState.scale, padR * 1.45) : padR;
       bvCtx.beginPath();
-      bvCtx.arc(px, p.y, isOnNet ? padR * 1.65 : padR, 0, Math.PI * 2);
+      bvCtx.arc(px, p.y, rDraw, 0, Math.PI * 2);
       bvCtx.fill();
       if (isOnNet) {
         bvCtx.strokeStyle = "#ffffff";
-        bvCtx.lineWidth = 1.5 / bvState.scale;
+        bvCtx.lineWidth = 1.4 / bvState.scale;
         bvCtx.stroke();
       }
     }

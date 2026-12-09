@@ -541,6 +541,74 @@ window.PINOUT_CONNECTORS = (function () {
         { c: "3", s: "TACH (Sense/RPM)", cat: "ctrl", x: 2, y: 0, desc: "Sensor de rotação (2 pulsos por volta). Informa o RPM para a BIOS (normalmente fio verde)." },
         { c: "4", s: "PWM (25 kHz)", cat: "clk", x: 3, y: 0, desc: "Sinal PWM 25 kHz (5V/3.3V) que controla a velocidade da ventoinha (normalmente fio azul)." }
       ]
+    },
+
+    // ==================== CHIP BIOS SPI 8 PINOS (SOIC-8) ====================
+    {
+      id: "mobo-bios-spi8",
+      name: "Chip BIOS / VBIOS SPI Flash 8 Pinos (25Q64 / 25Q128)",
+      brand: "Winbond / Macronix / GigaDevice",
+      category: "mobo",
+      family: "BIOS de Placa-Mãe & VBIOS de Placa de Vídeo (SOIC-8 / WSON-8)",
+      year: "Padrão Universal",
+      source: "Datasheet Oficial Winbond W25Q64 / W25Q128 (JEDEC SPI Flash)",
+      pinCount: 8,
+      layout: "connector",
+      colsCount: 2,
+      rowsCount: 4,
+      viewNote: "Vista de cima do chip (bolinha/chanfro no canto superior esquerdo indica o PINO 1). ATENÇÃO CRÍTICA: chips com letra 'W' ou 'U' no final (ex.: W25Q128JW, MX25U6435F) são de 1.8V! Usar gravador CH341A sem adaptador 1.8V queima o chip!",
+      pins: [
+        { c: "1", s: "/CS (Chip Select)", cat: "ctrl", x: 0, y: 0, desc: "Chip Select (ativo baixo). Com osciloscópio aqui você vê na hora se o Chipset/GPU está tentando ler a BIOS ao ligar!" },
+        { c: "8", s: "VCC (+3.3V / +1.8V)", cat: "pwr33", x: 1, y: 0, desc: "Alimentação do chip BIOS (+3.3V em placas padrão ou +1.8V em placas modernas e GPUs). Conferir tensão antes de gravar!" },
+        { c: "2", s: "DO (MISO / IO1)", cat: "io", x: 0, y: 1, desc: "Saída de dados da BIOS para o Chipset/Gravador (Data Out / MISO)." },
+        { c: "7", s: "/HOLD (/RESET)", cat: "ctrl", x: 1, y: 1, desc: "Pausa/Reset (normalmente puxado para VCC via resistor pull-up)." },
+        { c: "3", s: "/WP (Write Protect)", cat: "ctrl", x: 0, y: 2, desc: "Proteção contra escrita (normalmente em nível alto / VCC)." },
+        { c: "6", s: "CLK (Serial Clock)", cat: "clk", x: 1, y: 2, desc: "Clock de sincronismo SPI vindo do Chipset PCH ou do gravador." },
+        { c: "4", s: "GND", cat: "gnd", x: 0, y: 3, desc: "Terra (0V)." },
+        { c: "5", s: "DI (MOSI / IO0)", cat: "io", x: 1, y: 3, desc: "Entrada de comandos/dados vindos do Chipset/Gravador (Data In / MOSI)." }
+      ]
+    },
+
+    // ==================== SLOT M.2 NVMe (CHAVE M — PINOS PRINCIPAIS) ====================
+    {
+      id: "mobo-m2-nvme",
+      name: "Slot SSD M.2 NVMe (Chave M — Pinos Principais)",
+      brand: "PCI-SIG M.2",
+      category: "mobo",
+      family: "SSDs M.2 NVMe PCIe x4 (2280 / 2242)",
+      year: "Padrão Universal",
+      source: "Especificação Oficial PCI Express M.2 (M-Key)",
+      pinCount: 24,
+      layout: "connector",
+      colsCount: 12,
+      rowsCount: 2,
+      viewNote: "Resumo prático de bancada dos pinos vitais do Slot M.2 Chave M (alimentação +3.3V, PERST#, REFCLK 100 MHz e as 4 pistas PCIe x4). Se o SSD não é detectado, confira primeiro +3.3V (pinos 2, 4, 12, 14, 16, 18, 70, 72, 74) e PERST# (pino 50 = 3.3V)!",
+      pins: [
+        { c: "2", s: "+3.3V", cat: "pwr33", x: 0, y: 0, desc: "Alimentação +3.3V principal do SSD M.2 (compartilhada com pinos 4, 12, 14, 16, 18, 70, 72, 74)." },
+        { c: "4", s: "+3.3V", cat: "pwr33", x: 1, y: 0, desc: "Alimentação +3.3V do SSD M.2." },
+        { c: "12", s: "+3.3V", cat: "pwr33", x: 2, y: 0, desc: "Alimentação +3.3V do SSD M.2." },
+        { c: "50", s: "PERST# (3.3V)", cat: "ctrl", x: 3, y: 0, desc: "Reset PCIe do SSD M.2! Deve medir ~3.3V com o PC ligado. Se ficar em 0V o SSD nunca inicia!" },
+        { c: "52", s: "CLKREQ#", cat: "clk", x: 4, y: 0, desc: "Clock Request (economia de energia do clock PCIe)." },
+        { c: "53", s: "REFCLK-", cat: "clk", x: 5, y: 0, desc: "Clock de referência PCIe 100 MHz (-)." },
+        { c: "55", s: "REFCLK+", cat: "clk", x: 6, y: 0, desc: "Clock de referência PCIe 100 MHz (+)." },
+        { c: "47", s: "PERp0 (TX SSD+)", cat: "pcie", x: 7, y: 0, desc: "Pista 0 Recepção da Placa-mãe (+)." },
+        { c: "49", s: "PERn0 (TX SSD-)", cat: "pcie", x: 8, y: 0, desc: "Pista 0 Recepção da Placa-mãe (-)." },
+        { c: "41", s: "PETp0 (RX SSD+)", cat: "pcie", x: 9, y: 0, desc: "Pista 0 Transmissão da Placa-mãe (+)." },
+        { c: "43", s: "PETn0 (RX SSD-)", cat: "pcie", x: 10, y: 0, desc: "Pista 0 Transmissão da Placa-mãe (-)." },
+        { c: "74", s: "+3.3V", cat: "pwr33", x: 11, y: 0, desc: "Alimentação +3.3V (extremidade do conector)." },
+        { c: "1", s: "GND", cat: "gnd", x: 0, y: 1, desc: "Terra (GND)." },
+        { c: "3", s: "GND", cat: "gnd", x: 1, y: 1, desc: "Terra (GND)." },
+        { c: "10", s: "DAS / DSS (LED)", cat: "ctrl", x: 2, y: 1, desc: "Sinal do LED de atividade do SSD." },
+        { c: "69", s: "PEDET (Modo)", cat: "ctrl", x: 3, y: 1, desc: "Indica se o SSD inserido é NVMe/PCIe (aberto/3.3V) ou SATA (aterrado)." },
+        { c: "35", s: "PERp1", cat: "pcie", x: 4, y: 1, desc: "Pista 1 PCIe Recepção (+)." },
+        { c: "37", s: "PERn1", cat: "pcie", x: 5, y: 1, desc: "Pista 1 PCIe Recepção (-)." },
+        { c: "29", s: "PETp1", cat: "pcie", x: 6, y: 1, desc: "Pista 1 PCIe Transmissão (+)." },
+        { c: "31", s: "PETn1", cat: "pcie", x: 7, y: 1, desc: "Pista 1 PCIe Transmissão (-)." },
+        { c: "23", s: "PERp2 / L2", cat: "pcie", x: 8, y: 1, desc: "Pista 2 PCIe (+)." },
+        { c: "17", s: "PETp2 / L2", cat: "pcie", x: 9, y: 1, desc: "Pista 2 PCIe (+)." },
+        { c: "11", s: "PERp3 / L3", cat: "pcie", x: 10, y: 1, desc: "Pista 3 PCIe (+)." },
+        { c: "75", s: "GND", cat: "gnd", x: 11, y: 1, desc: "Terra (GND)." }
+      ]
     }
   ];
 })();

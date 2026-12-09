@@ -7,7 +7,7 @@
   <title>PinoutLab — Diagramas de Soquetes &amp; Placas de Vídeo</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=2">
+  <link rel="stylesheet" href="./styles.css?v=4">
 </head>
 <body>
   <!-- TELA DE LOGIN / CADASTRO (Modo Nuvem Supabase — igual ao Controle de Peças) -->
@@ -67,6 +67,11 @@
           <span>Visualizador</span>
           <span class="nav-pill nav-pill-teal" id="navActiveDiagramTag" hidden>Ativo</span>
         </button>
+        <button class="nav-item" data-tab="placas">
+          <span class="nav-icon">🧩</span>
+          <span>Placas &amp; BoardView</span>
+          <span class="nav-pill nav-pill-teal">Novo</span>
+        </button>
         <button class="nav-item" data-tab="guia">
           <span class="nav-icon">📖</span>
           <span>Guia de Sinais</span>
@@ -89,7 +94,11 @@
         <button class="quick-link" data-open-id="am4"><span>🔴</span> AMD AM4 <small>1.331p</small></button>
         <button class="quick-link" data-open-id="am5"><span>🔴</span> AMD AM5 <small>1.718p</small></button>
         <button class="quick-link" data-open-id="gpu-pcie-x16"><span>🎮</span> GPU PCIe x16 <small>164p</small></button>
-        <button class="quick-link" data-open-id="gpu-12vhpwr"><span>⚡</span> 12VHPWR 600W <small>16p</small></button>
+        <button class="quick-link" data-open-id="mobo-bios-spi8"><span>💾</span> BIOS SPI 8p <small>8p</small></button>
+        <button class="quick-link" data-open-board="plat-am4-b550"><span>🔴</span> AM4 B550/A520 <small>VRM/PCH</small></button>
+        <button class="quick-link" data-open-board="plat-am4-b450"><span>🔴</span> AM4 B450/A320 <small>1.8V</small></button>
+        <button class="quick-link" data-open-board="plat-intel-b660-b760"><span>🔷</span> Intel B660/B760 <small>LGA1700</small></button>
+        <button class="quick-link" data-open-board="ref-gpu-pcb"><span>🔥</span> PCB GPU RTX/RX <small>Bobinas</small></button>
       </div>
 
       <div class="sidebar-footer">
@@ -271,6 +280,137 @@
           </div>
         </section>
 
+        <!-- ==================== ABA 2.5: PLACAS-MÃE & BOARDVIEW ==================== -->
+        <section class="tab-panel" id="tab-placas">
+          <div class="viewer-topbar">
+            <div class="viewer-title-group">
+              <div>
+                <div class="viewer-heading-row">
+                  <h2 id="bvTitle">Placas-Mãe, Chipset &amp; BoardView</h2>
+                  <span class="badge badge-teal" id="bvStatsBadge">Placa-Mãe ATX</span>
+                </div>
+                <p class="viewer-subtitle" id="bvSubtitle">Visualize bobinas, capacitores, VRM, chipset PCH ou abra arquivos reais .brd / .bdv / .asc e esquemas PDF.</p>
+              </div>
+            </div>
+
+            <div class="viewer-controls">
+              <input type="file" id="bvFileInput" accept=".brd,.bdv,.asc,.bvr,.bv,.json" hidden>
+              <input type="file" id="bvPdfInput" accept=".pdf" hidden>
+              <button class="btn btn-primary btn-sm" id="btnOpenBoardFile">📂 Abrir BoardView (.brd/.bdv/.asc/.bvr)</button>
+              <button class="btn btn-outline btn-sm" id="btnOpenPdfSchematic">📄 Esquema PDF</button>
+              <button class="btn btn-outline btn-sm" id="btnClosePdfSchematic" hidden>✕ Fechar PDF</button>
+            </div>
+          </div>
+
+          <!-- Seletor de Placas + Controles do Canvas BoardView -->
+          <div class="bv-board-strip">
+            <div class="bv-board-pills" id="bvBoardPills"></div>
+            <div class="viewer-controls">
+              <div class="pin-search-wrap">
+                <input type="text" id="bvSearchInput" class="input input-sm" placeholder="Buscar peça ou malha (PL20, PC1, 3.3VSB)...">
+                <span class="search-match-count" id="bvSearchCount"></span>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-outline btn-sm" id="bvZoomOut">−</button>
+                <button class="btn btn-outline btn-sm" id="bvZoomReset">100%</button>
+                <button class="btn btn-outline btn-sm" id="bvZoomIn">+</button>
+              </div>
+              <button class="btn btn-outline btn-sm" id="bvFlipSide" title="Alternar frente/verso da placa">⇄ Lado: Frente</button>
+              <button class="btn btn-outline btn-sm" id="bvClearNet" hidden>✕ Limpar Malha</button>
+            </div>
+          </div>
+
+          <!-- Resumo Técnico Rápido da Plataforma (BIOS 1.8V/3.3V, RAM, Chipset e Defeito Campeão) -->
+          <div class="bv-platform-banner" id="bvPlatformBanner" hidden></div>
+
+          <!-- Filtros de Tipo de Componente (Bobinas, Capacitores, MOSFETs, Chipset...) -->
+          <div class="legend-bar" id="bvTypeFilterBar"></div>
+
+          <!-- Barra de Sequência de Start (Power Sequence) -->
+          <div class="bv-sequence-bar" id="bvSequenceBar" hidden>
+            <div class="bv-seq-header">
+              <strong>⚡ Sequência de Start (clique na etapa para destacar as bobinas e tensões na placa):</strong>
+              <button class="btn btn-outline btn-xs" id="bvClearSeq" hidden>Mostrar tudo</button>
+            </div>
+            <div class="bv-seq-pills" id="bvSeqPills"></div>
+            <div class="bv-seq-desc" id="bvSeqDesc" hidden></div>
+          </div>
+
+          <!-- Workspace: Canvas BoardView + Esquema PDF (opcional) + Inspetor Lateral -->
+          <div class="bv-workspace" id="bvWorkspace">
+            <div class="canvas-stage bv-canvas-stage" id="bvCanvasStage">
+              <canvas id="bvCanvas"></canvas>
+              <div class="canvas-hud">
+                <span>🖱️ Roda: Zoom • Arrastar: Mover • Clique na bobina/capacitor/pino: Inspecionar &amp; Rastrear Malha</span>
+              </div>
+              <div class="hover-tooltip" id="bvTooltip" hidden></div>
+            </div>
+
+            <!-- Painel Dividido de Esquema Elétrico PDF (opcional) -->
+            <div class="bv-pdf-pane" id="bvPdfPane" hidden>
+              <div class="bv-pdf-header">
+                <strong id="bvPdfTitle">Esquema Elétrico (PDF)</strong>
+                <button class="btn btn-outline btn-xs" id="btnClosePdfInline">✕</button>
+              </div>
+              <iframe id="bvPdfFrame" class="bv-pdf-frame" title="Esquema Elétrico PDF"></iframe>
+            </div>
+
+            <!-- Inspetor de Componente & Malha Elétrica -->
+            <aside class="inspector-panel bv-inspector" id="bvInspector">
+              <div class="inspector-empty" id="bvInspEmpty">
+                <div class="inspector-empty-icon">🧩</div>
+                <h3>Clique em uma bobina, capacitor ou CI</h3>
+                <p>Explore onde fica cada <strong>bobina</strong>, <strong>capacitor</strong>, <strong>MOSFET do VRM</strong> e o <strong>Chipset PCH</strong>. Ao clicar, você vê tensão esperada, resistência típica contra GND e acende toda a malha elétrica conectada!</p>
+                <div class="inspector-tips">
+                  <div class="tip-item"><strong>Esquema real de uma placa específica?</strong> Clique em <b>📂 Abrir BoardView</b> para carregar arquivos <code>.brd</code>, <code>.bdv</code> ou <code>.asc</code> (ASUS, Gigabyte, MSI, notebooks e GPUs) e clique em <b>📄 Esquema PDF</b> para ver o esquema elétrico lado a lado!</div>
+                </div>
+              </div>
+
+              <div class="inspector-detail" id="bvInspDetail" hidden>
+                <div class="inspector-pin-header">
+                  <div>
+                    <span class="pin-coord-badge" id="bvInspRef">PL20</span>
+                    <span class="pin-cat-badge" id="bvInspType">Bobina</span>
+                  </div>
+                  <span class="meta-tag" id="bvInspSide">Lado: Top</span>
+                </div>
+
+                <h3 class="pin-signal-title" id="bvInspTitle" style="font-family:inherit;font-size:1rem">Bobina Chipset</h3>
+
+                <div class="insp-card" id="bvInspVoltCard" hidden>
+                  <div class="insp-card-label">⚡ Tensão Esperada</div>
+                  <p id="bvInspVolt"></p>
+                </div>
+
+                <div class="insp-card" id="bvInspResCard" hidden>
+                  <div class="insp-card-label">📟 Resistência Típica (Multímetro contra GND)</div>
+                  <p id="bvInspRes"></p>
+                </div>
+
+                <div class="insp-card" id="bvInspDescCard" hidden>
+                  <div class="insp-card-label">Função no Circuito</div>
+                  <p id="bvInspDesc"></p>
+                </div>
+
+                <div class="insp-card" id="bvInspTipCard" hidden>
+                  <div class="insp-card-label">🛠️ Dica de Bancada</div>
+                  <p id="bvInspTip"></p>
+                </div>
+
+                <div class="insp-card">
+                  <div class="insp-card-label">🔗 Malhas Elétricas (clique para rastrear na placa!)</div>
+                  <div class="bv-net-pills" id="bvInspNets"></div>
+                </div>
+
+                <div class="insp-card" id="bvInspPinsCard" hidden>
+                  <div class="insp-card-label">📍 Pinos / Pads deste componente</div>
+                  <div class="bv-pins-table" id="bvInspPinsList"></div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
         <!-- ==================== ABA 3: GUIA DE SINAIS ==================== -->
         <section class="tab-panel" id="tab-guia">
           <div class="page-header">
@@ -381,7 +521,11 @@
       </button>
       <button class="bottom-nav-item" data-tab="visualizador">
         <span>🔬</span>
-        <small>Mapa</small>
+        <small>Pinos</small>
+      </button>
+      <button class="bottom-nav-item" data-tab="placas">
+        <span>🧩</span>
+        <small>Placas</small>
       </button>
       <button class="bottom-nav-item" data-tab="guia">
         <span>📖</span>
@@ -389,11 +533,7 @@
       </button>
       <button class="bottom-nav-item" data-tab="marcados">
         <span>🛠️</span>
-        <small>Marcados</small>
-      </button>
-      <button class="bottom-nav-item" data-tab="importar">
-        <span>📥</span>
-        <small>Importar</small>
+        <small>Salvos</small>
       </button>
     </nav>
   </div>
@@ -401,9 +541,10 @@
   <div class="toast" id="toast" hidden></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./config.js?v=2"></script>
-  <script src="./sockets-data.js?v=2"></script>
-  <script src="./connectors.js?v=2"></script>
-  <script src="./app.js?v=2"></script>
+  <script src="./config.js?v=4"></script>
+  <script src="./sockets-data.js?v=4"></script>
+  <script src="./connectors.js?v=4"></script>
+  <script src="./boardview.js?v=4"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>

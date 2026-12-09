@@ -330,6 +330,159 @@ window.PinoutBoardView = (function () {
     return finalizeParsedBoard(fileName, "BoardView (GenCAD 1.4 .cad)", [], parts, pins);
   }
 
+  function computeTrimmedBox(pins) {
+    const xs = pins.map((p) => p.x).sort((a, b) => a - b);
+    const ys = pins.map((p) => p.y).sort((a, b) => a - b);
+    const n = xs.length;
+    const q1x = xs[Math.floor(n * 0.25)], q3x = xs[Math.floor(n * 0.75)];
+    const q1y = ys[Math.floor(n * 0.25)], q3y = ys[Math.floor(n * 0.75)];
+    const iqrx = Math.max(q3x - q1x, 1e-3), iqry = Math.max(q3y - q1y, 1e-3);
+    const fx1 = q1x - 0.85 * iqrx, fx2 = q3x + 0.85 * iqrx;
+    const fy1 = q1y - 0.85 * iqry, fy2 = q3y + 0.85 * iqry;
+    let cx = xs.filter((v) => v >= fx1 && v <= fx2);
+    let cy = ys.filter((v) => v >= fy1 && v <= fy2);
+    if (cx.length < n / 2) cx = xs;
+    if (cy.length < n / 2) cy = ys;
+    const padX = Math.max((cx[cx.length - 1] - cx[0]) * 0.04, 15);
+    const padY = Math.max((cy[cy.length - 1] - cy[0]) * 0.04, 15);
+    return [cx[0] - padX, cy[0] - padY, cx[cx.length - 1] + padX, cy[cy.length - 1] + padY];
+  }
+
+  function parseAsrockFzText(text, fileName) {
+    const lines = text.split(/\r?\n/);
+    const partsMap = new Map();
+    const outlineSegs = [];
+    let section = "", gRefCol = 15, gSubCol = 13;
+
+    for (const rawLine of lines) {
+      if (!rawLine) continue;
+      if (rawLine.startsWith("A!")) {
+        const hdr = rawLine.split("!");
+        if (rawLine.startsWith("A!REFDES!")) section = "PARTS";
+        else if (rawLine.startsWith("A!NET_NAME!")) section = "PINS";
+        else if (rawLine.startsWith("A!GRAPHIC_DATA_NAME!")) {
+          section = "GFX";
+          hdr.forEach((h, idx) => {
+            if (h === "REFDES") gRefCol = idx;
+            if (h === "SUBCLASS") gSubCol = idx;
+          });
+        } else if (rawLine.startsWith("A!CLASS!SUBCLASS!")) section = "OUTLINE";
+        else section = "";
+        continue;
+      }
+      if (!rawLine.startsWith("S!")) continue;
+      const c = rawLine.split("!");
+      if (section === "PARTS" && c.length >= 8) {
+        const r = c[1].trim();
+        if (!r || partsMap.has(r)) continue;
+        partsMap.set(r, {
+          name: r,
+          dev: c[3].trim(),
+          side: c[4].trim().toUpperCase() === "YES" ? "bottom" : "top",
+          type: classifyPartRef(r, c[3].trim()),
+          pins: [],
+          silk: null
+        });
+      } else if (section === "PINS" && c.length >= 7) {
+        const net = c[1].trim(), r = c[2].trim(), pnum = c[3].trim();
+        const px = parseFloat(c[5]) || 0, py = parseFloat(c[6]) || 0;
+        if (!r) continue;
+        if (!partsMap.has(r)) {
+          partsMap.set(r, { name: r, dev: "", side: "top", type: classifyPartRef(r, ""), pins: [], silk: null });
+        }
+        const pt = partsMap.get(r);
+        pt.pins.push({ x: px, y: py, num: pnum || String(pt.pins.length + 1), net, partName: r, side: pt.side });
+      } else if (section === "GFX" && c.length > gRefCol) {
+        const sub = c[gSubCol].trim();
+        if (sub !== "SILKSCREEN_TOP" && sub !== "SILKSCREEN_BOTTOM") continue;
+        const r = c[gRefCol].trim();
+        const pt = partsMap.get(r);
+        if (!pt) continue;
+        const gType = c[1].trim();
+        const d1 = parseFloat(c[4]) || 0, d2 = parseFloat(c[5]) || 0, d3 = parseFloat(c[6]) || 0, d4 = parseFloat(c[7]) || 0;
+        const addPt = (gx, gy) => {
+          if (!pt.silk) pt.silk = [gx, gy, gx, gy];
+          else {
+            if (gx < pt.silk[0]) pt.silk[0] = gx;
+            if (gy < pt.silk[1]) pt.silk[1] = gy;
+            if (gx > pt.silk[2]) pt.silk[2] = gx;
+            if (gy > pt.silk[3]) pt.silk[3] = gy;
+          }
+        };
+        if (gType === "LINE" || gType === "RECTANGLE") {
+          addPt(d1, d2); addPt(d3, d4);
+        } else if (gType === "ARC") {
+          addPt(d1, d2); addPt(d3, d4);
+          const cx = parseFloat(c[8]) || 0, cy = parseFloat(c[9]) || 0, rad = parseFloat(c[10]) || 0;
+          if (rad > 0 && rad < 600 && Math.abs(d1 - d3) < 1 && Math.abs(d2 - d4) < 1) {
+            addPt(cx - rad, cy - rad); addPt(cx + rad, cy + rad);
+          }
+        }
+      } else if (section === "OUTLINE" && c.length >= 10) {
+        if (c[1].trim() === "BOARD GEOMETRY" && c[2].trim() === "OUTLINE") {
+          outlineSegs.push([parseFloat(c[6]) || 0, parseFloat(c[7]) || 0, parseFloat(c[8]) || 0, parseFloat(c[9]) || 0]);
+        }
+      }
+    }
+
+    let maxY = -Infinity;
+    outlineSegs.forEach((s) => { if (s[1] > maxY) maxY = s[1]; if (s[3] > maxY) maxY = s[3]; });
+    partsMap.forEach((pt) => {
+      pt.pins.forEach((p) => { if (p.y > maxY) maxY = p.y; });
+      if (pt.silk && pt.silk[3] > maxY) maxY = pt.silk[3];
+    });
+    if (!isFinite(maxY)) maxY = 0;
+
+    const parts = [], allPins = [];
+    partsMap.forEach((pt) => {
+      if (!pt.pins.length) return;
+      if (/^(HEATSINK|MOS_HEATSINK|PCH_HS|JPCHHS|JMOSHS|U300_1|U1_3)$/i.test(pt.name)) return;
+      let px1 = Infinity, py1 = Infinity, px2 = -Infinity, py2 = -Infinity;
+      pt.pins.forEach((p) => {
+        p.y = maxY - p.y;
+        if (p.x < px1) px1 = p.x; if (p.x > px2) px2 = p.x;
+        if (p.y < py1) py1 = p.y; if (p.y > py2) py2 = p.y;
+        allPins.push(p);
+      });
+      if (pt.silk) {
+        const sx1 = pt.silk[0], sy1 = maxY - pt.silk[3], sx2 = pt.silk[2], sy2 = maxY - pt.silk[1];
+        const sw = sx2 - sx1, sh = sy2 - sy1;
+        const maxAllow = pt.pins.length >= 20 ? 7000 : 1200;
+        if (sw > 1 && sh > 1 && sw <= maxAllow && sh <= maxAllow) {
+          pt.box = [Math.min(px1, sx1), Math.min(py1, sy1), Math.max(px2, sx2), Math.max(py2, sy2)];
+        }
+      }
+      parts.push(pt);
+    });
+
+    let outline = [];
+    if (outlineSegs.length) {
+      let ox1 = Infinity, oy1 = Infinity, ox2 = -Infinity, oy2 = -Infinity;
+      outlineSegs.forEach((s) => {
+        const fy1 = maxY - s[1], fy2 = maxY - s[3];
+        if (s[0] < ox1) ox1 = s[0]; if (s[0] > ox2) ox2 = s[0];
+        if (s[2] < ox1) ox1 = s[2]; if (s[2] > ox2) ox2 = s[2];
+        if (fy1 < oy1) oy1 = fy1; if (fy1 > oy2) oy2 = fy1;
+        if (fy2 < oy1) oy1 = fy2; if (fy2 > oy2) oy2 = fy2;
+      });
+      outline = [[ox1, oy1], [ox2, oy1], [ox2, oy2], [ox1, oy2], [ox1, oy1]];
+    }
+    return finalizeParsedBoard(fileName, "BoardView (.fz)", outline, parts, allPins);
+  }
+
+  async function decompressRawDeflate(u8Slice) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("Seu navegador não suporta descompressão nativa de .fz (atualize Chrome/Edge).");
+    }
+    const ds = new DecompressionStream("deflate-raw");
+    const writer = ds.writable.getWriter();
+    writer.write(u8Slice);
+    writer.close();
+    const resp = new Response(ds.readable);
+    const buf = await resp.arrayBuffer();
+    return bytesToLatin1(new Uint8Array(buf));
+  }
+
   function finalizeParsedBoard(name, source, outline, parts, pins) {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     const expand = (x, y) => { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; };
@@ -340,7 +493,9 @@ window.PinoutBoardView = (function () {
     const padMargin = Math.max(8, (maxX - minX) * 0.0028);
     const cleanParts = parts.filter((pt) => pt.pins.length > 0 || pt.box).map((pt) => {
       let x1, y1, x2, y2;
-      if (pt.box) {
+      if (pt.pins.length >= 400) {
+        [x1, y1, x2, y2] = computeTrimmedBox(pt.pins);
+      } else if (pt.box) {
         [x1, y1, x2, y2] = pt.box;
       } else {
         x1 = Infinity; y1 = Infinity; x2 = -Infinity; y2 = -Infinity;
@@ -359,13 +514,14 @@ window.PinoutBoardView = (function () {
       };
     });
 
+    cleanParts.sort((a, b) => (b.w * b.h) - (a.w * a.h));
     const finalOutline = outline.length >= 3 ? outline : [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY], [minX, minY]];
     return {
       id: `custom-bv-${Date.now()}`,
-      brand: "Arquivo Local",
+      brand: "Minha Biblioteca",
       socket: "Personalizado",
       chipset: "",
-      name: name.replace(/\.(brd|bdv|asc|bvr|cad|bv|json)$/i, ""),
+      name: name.replace(/\.(brd|bdv|asc|bvr|cad|fz|bv|json)$/i, ""),
       subtitle: `${cleanParts.length.toLocaleString("pt-BR")} componentes • ${pins.length.toLocaleString("pt-BR")} pinos/pads`,
       source,
       isRealBoardView: true,
@@ -376,8 +532,60 @@ window.PinoutBoardView = (function () {
     };
   }
 
-  function parseBoardViewBuffer(arrayBuffer, fileName) {
+  function compactRealBoard(board) {
+    const b = board.bounds || { minX: 0, maxX: 10000, minY: 0, maxY: 10000 };
+    const spanX = Math.max(b.maxX - b.minX, 1);
+    const spanY = Math.max(b.maxY - b.minY, 1);
+    const sc = 10000 / Math.max(spanX, spanY);
+    const w = Math.round(spanX * sc);
+    const h = Math.round(spanY * sc);
+    const outline = (board.outline || []).map(([x, y]) => [Math.round((x - b.minX) * sc), Math.round((y - b.minY) * sc)]);
+    const netMap = new Map(), nets = [];
+    const pins = [], parts = [];
+    for (const pt of board.parts) {
+      const pStart = pins.length;
+      for (const pn of (pt.pins || [])) {
+        let ni = -1;
+        if (pn.net) {
+          if (!netMap.has(pn.net)) { netMap.set(pn.net, nets.length); nets.push(pn.net); }
+          ni = netMap.get(pn.net);
+        }
+        pins.push([Math.round((pn.x - b.minX) * sc), Math.round((pn.y - b.minY) * sc), pn.num || "1", ni]);
+      }
+      parts.push([
+        pt.ref, pt.dev || "", pt.side === "bottom" ? 1 : 0,
+        Math.round((pt.x - b.minX) * sc), Math.round((pt.y - b.minY) * sc),
+        Math.max(14, Math.round(pt.w * sc)), Math.max(14, Math.round(pt.h * sc)),
+        pStart, pins.length - pStart
+      ]);
+    }
+    return {
+      id: board.id,
+      brand: board.brand || "Minha Biblioteca",
+      name: board.name,
+      socket: board.socket || "Minha Biblioteca",
+      chipset: board.chipset || "",
+      source: board.source || "BoardView Salvo",
+      w, h, outline, parts, pins, nets
+    };
+  }
+
+  async function parseBoardViewBuffer(arrayBuffer, fileName) {
     const u8 = new Uint8Array(arrayBuffer);
+    // Suporte nativo a .fz (zlib com cabeçalho 4 bytes [6..] ou zlib direto [2..])
+    if (fileName.toLowerCase().endsWith(".fz") || (u8.length > 8 && u8[4] === 0x78 && (u8[5] === 0x9c || u8[5] === 0xda || u8[5] === 0x01))) {
+      let text = null;
+      if (u8.length > 8 && u8[4] === 0x78) {
+        text = await decompressRawDeflate(u8.subarray(6));
+      } else if (u8.length > 4 && u8[0] === 0x78) {
+        text = await decompressRawDeflate(u8.subarray(2));
+      }
+      if (text && (text.includes("A!REFDES!") || text.includes("A!NET_NAME!"))) {
+        return parseAsrockFzText(text, fileName);
+      }
+      throw new Error("Este arquivo .fz está criptografado com chave proprietária da ASUS/OpenBoardView. Arquivos .fz sem criptografia (ex.: ASRock) abrem direto.");
+    }
+
     const rawLatin = bytesToLatin1(u8);
     if (rawLatin.trimStart().startsWith("{")) {
       const obj = JSON.parse(new TextDecoder("utf-8").decode(u8));
@@ -396,12 +604,13 @@ window.PinoutBoardView = (function () {
     if (rawLatin.includes("BRDOUT:") && rawLatin.includes("NETS:")) return parseBrd2(rawLatin, fileName);
     const decBrd = decodeLandrexBrd(u8);
     if (decBrd.includes("var_data:") || decBrd.includes("Parts:") || decBrd.includes("Pins:")) return parseLandrexBrd(decBrd, fileName);
-    throw new Error("Formato não reconhecido. Use .brd (Landrex/BRD2), .bdv (Honhan), .asc (ASUS), .bvr, .cad (GenCAD) ou .json.");
+    throw new Error("Formato não reconhecido. Use .brd (Landrex/BRD2), .bdv (Honhan), .asc (ASUS), .bvr, .cad (GenCAD), .fz (ASRock) ou .json.");
   }
 
   return {
     COMP_TYPES,
     inflateRealBoard,
+    compactRealBoard,
     parseBoardViewBuffer
   };
 })();

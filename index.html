@@ -7,7 +7,7 @@
   <title>PinoutLab — Diagramas de Soquetes &amp; Placas de Vídeo</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=7">
+  <link rel="stylesheet" href="./styles.css?v=8">
 </head>
 <body>
   <!-- TELA DE LOGIN / CADASTRO (Modo Nuvem Supabase — igual ao Controle de Peças) -->
@@ -70,7 +70,7 @@
         <button class="nav-item" data-tab="placas">
           <span class="nav-icon">🧩</span>
           <span>Placas &amp; BoardView</span>
-          <span class="nav-pill nav-pill-teal" id="navBoardsCount">21</span>
+          <span class="nav-pill nav-pill-teal" id="navBoardsCount">36</span>
         </button>
         <button class="nav-item" data-tab="guia">
           <span class="nav-icon">📖</span>
@@ -283,59 +283,60 @@
           </div>
         </section>
 
-        <!-- ==================== ABA 2.5: PLACAS-MÃE & BOARDVIEW (100% REAL) ==================== -->
-        <section class="tab-panel" id="tab-placas">
-          <div class="viewer-topbar">
-            <div class="viewer-title-group">
-              <div>
-                <div class="viewer-heading-row">
-                  <h2 id="bvTitle">BoardViews Reais de Placas-Mãe</h2>
-                  <span class="badge badge-teal" id="bvStatsBadge">21 placas reais</span>
-                </div>
-                <p class="viewer-subtitle" id="bvSubtitle">Selecione um modelo real de fábrica abaixo ou abra qualquer arquivo .brd / .bdv / .asc / .bvr / .cad e esquema PDF.</p>
-              </div>
+        <!-- ==================== ABA 2.5: PLACAS-MÃE & BOARDVIEW (MODO BANCADA CAD) ==================== -->
+        <section class="tab-panel bv-workbench-panel" id="tab-placas">
+          <!-- Barra Única CAD (estilo OpenBoardView / FlexBV) -->
+          <div class="bv-cad-bar">
+            <div class="bv-cad-left">
+              <button class="cad-icon-btn" id="btnBvToggleSidebar" title="Recolher ou abrir menu lateral">☰</button>
+              <button class="bv-board-selector-btn" id="btnBvBoardPicker" title="Trocar placa ou abrir Minha Biblioteca">
+                <span class="bv-sel-dot" id="bvSelDot">🔷</span>
+                <span class="bv-sel-text">
+                  <strong id="bvTitle">Gigabyte GA-H61M-DS2</strong>
+                  <small id="bvSubtitle">Carregando...</small>
+                </span>
+                <span class="bv-sel-caret">▾</span>
+              </button>
             </div>
 
-            <div class="viewer-controls">
-              <input type="file" id="bvFileInput" accept=".brd,.bdv,.asc,.bvr,.cad,.bv,.json" hidden>
-              <input type="file" id="bvPdfInput" accept=".pdf" hidden>
-              <button class="btn btn-primary btn-sm" id="btnOpenBoardFile">📂 Abrir BoardView (.brd/.bdv/.asc/.bvr/.cad)</button>
-              <button class="btn btn-outline btn-sm" id="btnOpenPdfSchematic">📄 Esquema PDF</button>
-              <button class="btn btn-outline btn-sm" id="btnClosePdfSchematic" hidden>✕ Fechar PDF</button>
-            </div>
-          </div>
-
-          <!-- Catálogo Filtrável de BoardViews Reais de Fábrica -->
-          <div class="bv-board-strip">
-            <div class="bv-picker-top">
-              <div class="bv-socket-filters" id="bvSocketFilters"></div>
-              <div class="bv-model-filter-wrap">
-                <input type="text" id="bvModelFilterInput" class="input input-sm" placeholder="Filtrar placa (H61, A320, H81, H110, B250, B365, ASRock, Gigabyte)...">
-              </div>
+            <div class="bv-cad-search-wrap">
+              <span class="bv-cad-search-ico">🔍</span>
+              <input type="text" id="bvSearchInput" class="input input-sm bv-cad-search-input" placeholder="Buscar peça ou malha (U4, M_BIOS, +3V3, SPI)..." autocomplete="off">
+              <span class="search-match-count" id="bvSearchCount"></span>
+              <div class="bv-search-dropdown" id="bvSearchDropdown" hidden></div>
             </div>
 
-            <div class="bv-board-pills" id="bvRealBoardPills"></div>
-
-            <div class="bv-tools-row">
-              <div class="pin-search-wrap">
-                <input type="text" id="bvSearchInput" class="input input-sm" placeholder="Buscar componente ou malha (U4, PL1, M_BIOS, +3V3)...">
-                <span class="search-match-count" id="bvSearchCount"></span>
-              </div>
+            <div class="bv-cad-tools">
               <div class="btn-group">
-                <button class="btn btn-outline btn-sm" id="bvZoomOut">−</button>
-                <button class="btn btn-outline btn-sm" id="bvZoomReset">100%</button>
-                <button class="btn btn-outline btn-sm" id="bvZoomIn">+</button>
+                <button class="cad-btn" id="bvZoomOut" title="Diminuir zoom">−</button>
+                <button class="cad-btn" id="bvZoomReset" title="Ajustar placa à tela">100%</button>
+                <button class="cad-btn" id="bvZoomIn" title="Aumentar zoom">+</button>
               </div>
-              <button class="btn btn-outline btn-sm" id="bvFlipSide" title="Alternar frente/verso da placa">⇄ Lado: Frente</button>
-              <button class="btn btn-outline btn-sm" id="bvRotate" title="Girar placa em 90 graus">↻ 90°</button>
-              <button class="btn btn-outline btn-sm" id="bvClearNet" hidden>✕ Limpar Malha</button>
+              <button class="cad-btn" id="bvFlipSide" title="Alternar Frente / Verso">⇄ Frente</button>
+              <button class="cad-btn" id="bvSplitSides" title="Ver Frente e Verso lado a lado (Split View)">◫ Lado a Lado</button>
+              <button class="cad-btn" id="bvRotate" title="Girar placa 90°">↻ 90°</button>
+              <button class="cad-btn active" id="bvStyleToggle" title="Alternar visual CAD (Wireframe limpo) / Blocos coloridos">✦ CAD</button>
+              <input type="file" id="bvFileInput" accept=".brd,.bdv,.asc,.bvr,.cad,.fz,.bv,.json" hidden>
+              <input type="file" id="bvPdfInput" accept=".pdf" hidden>
+              <button class="cad-btn cad-btn-primary" id="btnOpenBoardFile" title="Abrir arquivo BoardView (.brd, .bdv, .asc, .bvr, .cad, .fz)">📂 Abrir</button>
+              <button class="cad-btn cad-btn-cloud" id="btnSaveBoardCloud" title="Salvar esta placa na sua Biblioteca na nuvem" hidden>☁️ Salvar</button>
+              <button class="cad-btn" id="btnOpenPdfSchematic" title="Abrir Esquema Elétrico PDF lado a lado">📄 PDF</button>
+              <button class="cad-btn" id="btnClosePdfSchematic" hidden title="Fechar PDF">✕ PDF</button>
+              <button class="cad-btn" id="bvToggleInspector" title="Mostrar ou ocultar painel inspetor">▤</button>
+              <button class="cad-btn" id="bvFullscreen" title="Modo Tela Cheia de Bancada">⛶</button>
             </div>
           </div>
 
-          <!-- Filtros de Tipo de Componente (Bobinas, Capacitores, MOSFETs, Chipset...) -->
-          <div class="legend-bar" id="bvTypeFilterBar"></div>
+          <!-- Faixa Ultra-Compacta de Filtros + Malha Ativa -->
+          <div class="bv-subbar">
+            <div class="bv-type-strip" id="bvTypeFilterBar"></div>
+            <div class="bv-subbar-right">
+              <span class="bv-stats-chip" id="bvStatsBadge">36 placas</span>
+              <button class="bv-active-net-pill" id="bvClearNet" hidden>✕ Malha</button>
+            </div>
+          </div>
 
-          <!-- Workspace: Canvas BoardView + Esquema PDF (opcional) + Inspetor Lateral -->
+          <!-- Workspace Principal: Canvas Gigante + PDF Opcional + Inspetor Lateral Retrátil -->
           <div class="bv-workspace" id="bvWorkspace">
             <div class="canvas-stage bv-canvas-stage" id="bvCanvasStage">
               <canvas id="bvCanvas"></canvas>
@@ -343,8 +344,12 @@
                 <div class="spinner"></div>
                 <span id="bvLoadingText">Carregando BoardView real...</span>
               </div>
+              <div class="bv-split-labels" id="bvSplitLabels" hidden>
+                <span class="bv-side-tag">FRENTE (TOP)</span>
+                <span class="bv-side-tag">VERSO (BOTTOM)</span>
+              </div>
               <div class="canvas-hud">
-                <span>🖱️ Roda: Zoom • Arrastar: Mover • Clique na peça ou pad: Inspecionar &amp; Rastrear Malha</span>
+                <span>🖱️ Roda: Zoom • Arrastar: Mover • Clique: Inspecionar &amp; Rastrear • Duplo clique: Focar • Esc: Limpar malha</span>
               </div>
               <div class="hover-tooltip" id="bvTooltip" hidden></div>
             </div>
@@ -358,15 +363,16 @@
               <iframe id="bvPdfFrame" class="bv-pdf-frame" title="Esquema Elétrico PDF"></iframe>
             </div>
 
-            <!-- Inspetor de Componente & Malha Elétrica -->
+            <!-- Inspetor de Componente, Malha & Medições de Bancada -->
             <aside class="inspector-panel bv-inspector" id="bvInspector">
               <div class="inspector-empty" id="bvInspEmpty">
-                <div class="inspector-empty-icon">🧩</div>
-                <h3>Clique em qualquer peça ou pad</h3>
-                <p>Todos os modelos aqui são <strong>BoardViews reais de fábrica</strong> com coordenadas exatas da PCB, lado Frente/Verso, pinos/pads e malhas elétricas originais.</p>
+                <div class="inspector-empty-icon">🔬</div>
+                <h3>Bancada BoardView CAD</h3>
+                <p>Passe o mouse ou clique em qualquer <strong>peça</strong> ou <strong>pad</strong> para ver o nome real, malhas elétricas, número dos pinos e salvar suas medições de bancada.</p>
                 <div class="inspector-tips">
-                  <div class="tip-item"><strong>Dica 1:</strong> Clique em qualquer pino ou malha no painel para acender todos os pontos ligados à mesma trilha elétrica na placa.</div>
-                  <div class="tip-item"><strong>Dica 2:</strong> Tem o arquivo de outra placa? Clique em <b>📂 Abrir BoardView</b> (<code>.brd</code>, <code>.bdv</code>, <code>.asc</code>, <code>.bvr</code>, <code>.cad</code>) e use <b>📄 Esquema PDF</b> lado a lado.</div>
+                  <div class="tip-item"><strong>Dica 1:</strong> Aproxime o zoom com a roda do mouse para ler o <b>número de cada pino</b> dentro dos pads (Pino 1 em destaque quadrado!).</div>
+                  <div class="tip-item"><strong>Dica 2:</strong> Clique em <b>◫ Lado a Lado</b> para ver <em>Frente e Verso</em> juntos e rastrear trilhas que atravessam a placa.</div>
+                  <div class="tip-item"><strong>Dica 3:</strong> Abra seus próprios arquivos <code>.brd</code>, <code>.bdv</code>, <code>.asc</code>, <code>.bvr</code>, <code>.cad</code> ou <code>.fz</code> e clique em <b>☁️ Salvar</b> para guardar na sua conta!</div>
                 </div>
               </div>
 
@@ -376,27 +382,62 @@
                     <span class="pin-coord-badge" id="bvInspRef">PL1</span>
                     <span class="pin-cat-badge" id="bvInspType">Bobina</span>
                   </div>
-                  <span class="meta-tag" id="bvInspSide">Lado: Frente</span>
+                  <span class="meta-tag" id="bvInspSide">Frente</span>
                 </div>
 
-                <h3 class="pin-signal-title" id="bvInspTitle" style="font-family:inherit;font-size:1rem">Componente</h3>
+                <h3 class="pin-signal-title" id="bvInspTitle" style="font-family:inherit;font-size:0.95rem">Componente</h3>
 
                 <div class="insp-card" id="bvInspDevCard" hidden>
-                  <div class="insp-card-label">🏷️ Especificação / Encapsulamento (Fábrica)</div>
+                  <div class="insp-card-label">🏷️ Valor / Encapsulamento (Fábrica)</div>
                   <p id="bvInspDev" style="font-family:ui-monospace,Consolas,monospace"></p>
                 </div>
 
                 <div class="insp-card">
-                  <div class="insp-card-label">🔗 Malhas Elétricas (clique para rastrear na placa!)</div>
+                  <div class="insp-card-label">🔗 Malhas Elétricas (clique para rastrear)</div>
                   <div class="bv-net-pills" id="bvInspNets"></div>
                 </div>
 
                 <div class="insp-card" id="bvInspPinsCard" hidden>
-                  <div class="insp-card-label">📍 Pinos / Pads deste componente</div>
+                  <div class="insp-card-label">📍 Pinos / Pads (clique para focar)</div>
                   <div class="bv-pins-table" id="bvInspPinsList"></div>
+                </div>
+
+                <!-- Medições de Bancada & Condução Reversa (Salvo na Nuvem) -->
+                <div class="insp-card insp-repair-card">
+                  <div class="insp-card-label">📟 Medição de Bancada (salvo na nuvem)</div>
+                  <div class="mark-buttons" id="bvNoteStatusBtns">
+                    <button type="button" class="mark-btn" data-bv-status="">Normal</button>
+                    <button type="button" class="mark-btn mark-bent" data-bv-status="suspect">⚠️ Suspeito</button>
+                    <button type="button" class="mark-btn mark-short" data-bv-status="short">⚡ Curto</button>
+                    <button type="button" class="mark-btn mark-ok" data-bv-status="fixed">✅ Trocado</button>
+                  </div>
+                  <div class="bv-measure-grid">
+                    <input type="text" id="bvNoteDiode" class="input input-xs" placeholder="Diodo (ex.: 0.480V)">
+                    <input type="text" id="bvNoteVolt" class="input input-xs" placeholder="Tensão (ex.: 3.3V)">
+                  </div>
+                  <textarea id="bvNoteText" class="input input-note" rows="2" placeholder="Anotação de reparo (ex.: capacitor em curto no +3V3, substituído)..."></textarea>
+                  <button type="button" class="btn btn-primary btn-xs btn-block" id="btnSaveBvNote">💾 Salvar medição</button>
                 </div>
               </div>
             </aside>
+          </div>
+
+          <!-- Modal / Gaveta de Seleção de Placas (Catálogo Real + Minha Biblioteca na Nuvem) -->
+          <div class="bv-picker-overlay" id="bvPickerModal" hidden>
+            <div class="bv-picker-dialog">
+              <div class="bv-picker-head">
+                <div>
+                  <h3>Catálogo de BoardViews Reais</h3>
+                  <p class="viewer-subtitle">Escolha uma placa de fábrica ou um arquivo salvo na sua Biblioteca pessoal.</p>
+                </div>
+                <button class="btn btn-outline btn-sm" id="btnCloseBvPicker">✕ Fechar</button>
+              </div>
+              <div class="bv-picker-filters">
+                <div class="bv-socket-filters" id="bvSocketFilters"></div>
+                <input type="text" id="bvModelFilterInput" class="input input-sm bv-picker-search" placeholder="Filtrar por modelo, marca ou chipset (H61, A320, B550, H81, H110, B365, GPU)...">
+              </div>
+              <div class="bv-picker-grid" id="bvRealBoardPills"></div>
+            </div>
           </div>
         </section>
 
@@ -530,11 +571,11 @@
   <div class="toast" id="toast" hidden></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./config.js?v=7"></script>
-  <script src="./sockets-data.js?v=7"></script>
-  <script src="./connectors.js?v=7"></script>
-  <script src="./boards-index.js?v=7"></script>
-  <script src="./boardview.js?v=7"></script>
-  <script src="./app.js?v=7"></script>
+  <script src="./config.js?v=8"></script>
+  <script src="./sockets-data.js?v=8"></script>
+  <script src="./connectors.js?v=8"></script>
+  <script src="./boards-index.js?v=8"></script>
+  <script src="./boardview.js?v=8"></script>
+  <script src="./app.js?v=8"></script>
 </body>
 </html>

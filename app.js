@@ -2748,7 +2748,7 @@
     try {
       if (!window.PINOUT_REAL_BOARDS || !window.PINOUT_REAL_BOARDS[id]) {
         if (!bvState.loadingPromises[id]) {
-          bvState.loadingPromises[id] = loadScriptOnce(`./${meta.file}?v=8`);
+          bvState.loadingPromises[id] = loadScriptOnce(`./${meta.file}?v=10`);
         }
         await bvState.loadingPromises[id];
       }
@@ -2779,7 +2779,7 @@
       const s = b.socket || "Outros";
       counts[s] = (counts[s] || 0) + 1;
     });
-    const order = ["⭐ Minha Biblioteca", "Intel LGA 1155", "AMD AM4", "Intel LGA 1150", "Intel LGA 1151", "Intel LGA 1156", "Intel LGA 2011", "Intel LGA 2011-v3", "AMD AM3+", "AMD FM2+", "Intel LGA 775", "📂 Arquivo Local"];
+    const order = ["⭐ Minha Biblioteca", "GPU AMD", "GPU NVIDIA", "Intel LGA 1155", "AMD AM4", "Intel LGA 1150", "Intel LGA 1151", "Intel LGA 1156", "Intel LGA 2011", "Intel LGA 2011-v3", "AMD AM3+", "AMD FM2+", "Intel LGA 775", "📂 Arquivo Local"];
     const sockets = Object.keys(counts).sort((a, b) => {
       const ia = order.indexOf(a);
       const ib = order.indexOf(b);
